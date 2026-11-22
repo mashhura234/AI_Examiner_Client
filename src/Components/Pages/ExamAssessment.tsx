@@ -14,6 +14,12 @@ const PARTICIPANT_STATUS = {
   Absent: 6,
 } as const;
 
+// Matches AI_Examiner.Models.Enums.ParticipantType
+const PARTICIPANT_TYPE = {
+  Online: 1,
+  Offline: 2,
+} as const;
+
 // Matches AI_Examiner.Models.Enums.ResultStatus
 const RESULT_STATUS = {
   Inactive: 1,
@@ -45,6 +51,10 @@ export const ExamAssessment: React.FC = () => {
 
   const [examSyllabusMap, setExamSyllabusMap] = useState<{ [key: string]: string }>({});
   const [examAssignedByMap, setExamAssignedByMap] = useState<{ [key: string]: string }>({});
+
+  // Offline PDF Upload State (keyed by participantId)
+  const [selectedPdfMap, setSelectedPdfMap] = useState<{ [participantId: number]: File | null }>({});
+  const [uploadingPdfMap, setUploadingPdfMap] = useState<{ [participantId: number]: boolean }>({});
 
   // Result Modal State
   const [isResultModalOpen, setIsResultModalOpen] = useState<boolean>(false);
@@ -216,6 +226,57 @@ export const ExamAssessment: React.FC = () => {
     }
   };
 
+  const handlePdfFileChange = (participantId: number, file: File | null) => {
+    if (!file) {
+      setSelectedPdfMap(prev => ({ ...prev, [participantId]: null }));
+      return;
+    }
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setError('Only PDF documents (.pdf) are allowed for offline answer sheet upload.');
+      setSelectedPdfMap(prev => ({ ...prev, [participantId]: null }));
+      return;
+    }
+
+    setError(null);
+    setSelectedPdfMap(prev => ({ ...prev, [participantId]: file }));
+  };
+
+  const handleUploadOfflinePdf = async (participantId: number, startDateObj: Date | null) => {
+    if (startDateObj && !isNaN(startDateObj.getTime()) && Date.now() < startDateObj.getTime()) {
+      setError(`Submission blocked until exam starts (${startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}).`);
+      return;
+    }
+
+    const file = selectedPdfMap[participantId];
+    if (!file) {
+      setError('Please select a PDF answer sheet file before uploading.');
+      return;
+    }
+
+    if (!window.confirm(`Upload "${file.name}" and submit your offline exam? No further changes will be allowed.`)) {
+      return;
+    }
+
+    try {
+      setError(null);
+      setUploadingPdfMap(prev => ({ ...prev, [participantId]: true }));
+
+      const res = await assessmentPortalServices.uploadOfflineScript(participantId, file);
+
+      setMessage(res?.message || 'Offline answer sheet PDF uploaded and submitted successfully!');
+      setSelectedPdfMap(prev => ({ ...prev, [participantId]: null }));
+      fetchAssignedExams();
+    } catch (err: any) {
+      console.error('Offline PDF upload failed:', err?.response || err);
+      const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to upload PDF answer sheet.';
+      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+    } finally {
+      setUploadingPdfMap(prev => ({ ...prev, [participantId]: false }));
+    }
+  };
+
   const handleViewResult = async (participantId: number) => {
     try {
       setError(null);
@@ -318,6 +379,8 @@ export const ExamAssessment: React.FC = () => {
               const participantId = item.participantId ?? item.ParticipantId ?? item.id;
               const examId = item.examId || examObj.id || item.id || item.ExamId;
               const examTitle = item.examName || item.ExamName || examObj.name || examObj.title || 'Untitled Exam';
+              const participantType = Number(item.type ?? item.Type ?? examObj.type ?? PARTICIPANT_TYPE.Online);
+              const isOfflineExam = participantType === PARTICIPANT_TYPE.Offline;
               
               const startDateObj = examObj.startDate || item.startDate || item.StartDate ? new Date(examObj.startDate || item.startDate || item.StartDate) : null;
               const endDateObj = examObj.endDate || item.endDate || item.EndDate ? new Date(examObj.endDate || item.endDate || item.EndDate) : null;
@@ -348,6 +411,9 @@ export const ExamAssessment: React.FC = () => {
                 ? startDateObj.getTime() - nowMs
                 : 0;
               const isWaitingForStart = timeUntilStartMs > 0;
+
+              const selectedPdf = selectedPdfMap[participantId] || null;
+              const isUploadingPdf = Boolean(uploadingPdfMap[participantId]);
 
               return (
                 <div 
@@ -382,7 +448,22 @@ export const ExamAssessment: React.FC = () => {
                     )}
                   </div>
 
-                  <h4 style={{ fontSize: '1.2rem', margin: 0, color: '#2b2a28' }}>{examTitle}</h4>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', paddingRight: '110px' }}>
+                    <h4 style={{ fontSize: '1.2rem', margin: 0, color: '#2b2a28' }}>{examTitle}</h4>
+                    <span
+                      style={{
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        background: isOfflineExam ? 'rgba(180, 83, 9, 0.12)' : 'rgba(46, 125, 50, 0.12)',
+                        color: isOfflineExam ? '#b45309' : '#2e7d32',
+                        border: isOfflineExam ? '1px solid rgba(180, 83, 9, 0.28)' : '1px solid rgba(46, 125, 50, 0.25)',
+                      }}
+                    >
+                      {isOfflineExam ? 'Offline Exam' : 'Online Exam'}
+                    </span>
+                  </div>
                   
                   <div style={{ fontSize: '0.95rem', color: '#375534' }}>
                     <strong>Syllabus:</strong> {syllabusTopic}
@@ -436,6 +517,68 @@ export const ExamAssessment: React.FC = () => {
                             {formatCountdown(timeUntilStartMs)}
                           </span>
                         </div>
+                      ) : isOfflineExam ? (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '10px',
+                            padding: '10px 14px',
+                            borderRadius: '10px',
+                            background: 'rgba(55, 85, 52, 0.06)',
+                            border: '1px dashed rgba(55, 85, 52, 0.3)',
+                            width: '100%'
+                          }}
+                        >
+                          <label
+                            style={{
+                              background: '#fff',
+                              color: '#375534',
+                              border: '1px solid rgba(55, 85, 52, 0.35)',
+                              padding: '7px 14px',
+                              borderRadius: '8px',
+                              cursor: isUploadingPdf ? 'not-allowed' : 'pointer',
+                              fontWeight: 600,
+                              fontSize: '0.88rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px'
+                            }}
+                          >
+                            <span>📎 Choose Answer Sheet (PDF)</span>
+                            <input
+                              type="file"
+                              accept="application/pdf,.pdf"
+                              disabled={isUploadingPdf}
+                              onChange={(e) => handlePdfFileChange(participantId, e.target.files?.[0] || null)}
+                              style={{ display: 'none' }}
+                            />
+                          </label>
+
+                          {selectedPdf && (
+                            <span style={{ fontSize: '0.85rem', color: '#2b2a28', fontWeight: 500 }}>
+                              {selectedPdf.name} ({(selectedPdf.size / (1024 * 1024)).toFixed(2)} MB)
+                            </span>
+                          )}
+
+                          <button
+                            onClick={() => handleUploadOfflinePdf(participantId, startDateObj)}
+                            disabled={!selectedPdf || isUploadingPdf}
+                            style={{
+                              background: !selectedPdf || isUploadingPdf ? '#9ca3af' : '#2e7d32',
+                              color: '#fff',
+                              border: 'none',
+                              padding: '8px 18px',
+                              borderRadius: '8px',
+                              cursor: !selectedPdf || isUploadingPdf ? 'not-allowed' : 'pointer',
+                              fontWeight: 600,
+                              fontSize: '0.9rem'
+                            }}
+                          >
+                            {isUploadingPdf ? 'Uploading PDF...' : '📤 Upload & Submit PDF'}
+                          </button>
+                        </div>
                       ) : (
                         <button 
                           onClick={() => handleStartExam(participantId, startDateObj)}
@@ -457,7 +600,9 @@ export const ExamAssessment: React.FC = () => {
 
                     {isCompleted && !canViewResult && (
                       <div style={{ fontSize: '0.85rem', color: '#6b6252', fontStyle: 'italic' }}>
-                        Submitted. Result is not published yet.
+                        {isOfflineExam
+                          ? 'Answer sheet PDF submitted. Result is not published yet.'
+                          : 'Submitted. Result is not published yet.'}
                       </div>
                     )}
 

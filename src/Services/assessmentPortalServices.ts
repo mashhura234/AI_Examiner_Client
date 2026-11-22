@@ -64,7 +64,26 @@ export const assessmentPortalServices = {
     const response = await api.post<{ message: string }>(`/Answers/submit/${participantId}`);
     return response.data;
   },
-  
+
+  uploadOfflineScript: async (
+    participantId: number,
+    file: File
+  ): Promise<{ message: string; pdfAnswerSheetURL: string; status: string }> => {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await api.post<{ message: string; pdfAnswerSheetURL: string; status: string }>(
+      `/Answers/upload-offline-script/${participantId}`,
+      formData,
+      {
+        headers: {
+          "Content-Type": "multipart/form-data",
+        },
+      }
+    );
+    return response.data;
+  },
+
   getMyResult: async (participantId: number): Promise<any> => {
     const response = await api.get<any>(`/Participants/result/${participantId}`);
     return response.data;
