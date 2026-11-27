@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import axios from '../../interceptor';
 import { examServices } from '../../Services/examServices';
 import { syllabusServices } from '../../Services/syllabusServices';
@@ -14,6 +15,9 @@ import '../../Styles/ESQ_Manage.css';
 
 // **COMPONENT: ESQ_MANAGE MAIN CONTAINER**
 export const ESQ_Manage: React.FC = () => {
+  const location = useLocation();
+  const aiGeneratorCardRef = useRef<HTMLDivElement | null>(null);
+
   // **VIEW, TAB & FEEDBACK STATE**
   const [viewMode, setViewMode] = useState<'list' | 'workspace'>('list');
   const [activeTab, setActiveTab] = useState<'exams' | 'syllabus' | 'grades' | 'questions'>('exams');
@@ -98,6 +102,31 @@ export const ESQ_Manage: React.FC = () => {
     { title: '', isCorrect: false, imageFile: null },
     { title: '', isCorrect: false, imageFile: null },
   ]);
+
+  // **SYNC SIDEBAR / NAVBAR DROPDOWN SELECTION INTO WORKSPACE**
+  useEffect(() => {
+    const stateSection = (location.state as { esqSection?: string } | null)?.esqSection;
+    const querySection = new URLSearchParams(location.search).get('section');
+    const targetSection = stateSection || querySection;
+
+    if (!targetSection) return;
+
+    if (
+      targetSection === 'exams' ||
+      targetSection === 'syllabus' ||
+      targetSection === 'grades' ||
+      targetSection === 'questions'
+    ) {
+      setViewMode('workspace');
+      setActiveTab(targetSection);
+    } else if (targetSection === 'ai') {
+      setViewMode('workspace');
+      setActiveTab('questions');
+      setTimeout(() => {
+        aiGeneratorCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  }, [location.pathname, location.search, location.state]);
 
   // **FETCH EXAMS, SYLLABI SUMMARY & PARTICIPANT COUNTS**
   const fetchExams = async () => {
@@ -1068,7 +1097,11 @@ export const ESQ_Manage: React.FC = () => {
               </div>
 
               {/* **AI AGENT QUESTION GENERATOR CARD** */}
-              <div className="manage-card" style={{ background: 'linear-gradient(135deg, rgba(235, 245, 238, 0.85), rgba(245, 240, 230, 0.85))', border: '1px solid rgba(55, 85, 52, 0.3)', marginBottom: '20px' }}>
+              <div
+                ref={aiGeneratorCardRef}
+                className="manage-card"
+                style={{ background: 'linear-gradient(135deg, rgba(235, 245, 238, 0.85), rgba(245, 240, 230, 0.85))', border: '1px solid rgba(55, 85, 52, 0.3)', marginBottom: '20px' }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                   <h3 style={{ margin: 0, color: '#375534' }}>✨ AI Agent Question Generator</h3>
                   <span style={{ fontSize: '0.8rem', color: '#375534', fontWeight: 600 }}>Gemini MCP Toolkit</span>
