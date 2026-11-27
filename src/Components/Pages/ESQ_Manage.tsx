@@ -77,6 +77,7 @@ export const ESQ_Manage: React.FC = () => {
   const [sets, setSets] = useState<QuestionSet[]>([]);
   const [selectedSetId, setSelectedSetId] = useState<number | ''>('');
   const [questionsList, setQuestionsList] = useState<QuestionWithOptionsResponse[]>([]);
+  const [lockedQuestionIds, setLockedQuestionIds] = useState<number[]>([]);
   
   const [questionExamSyllabi, setQuestionExamSyllabi] = useState<Syllabus[]>([]);
   const [showSyllabusRef, setShowSyllabusRef] = useState<boolean>(true);
@@ -605,6 +606,48 @@ export const ESQ_Manage: React.FC = () => {
       console.error("Error creating question:", err);
       const errorMsg = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to create question.';
       setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+    }
+  };
+
+  // **DELETE QUESTION HANDLER (HIDES DELETE ICON IF ANSWERED/ASSIGNED)**
+  const isAnsweredOrReferencedError = (rawErr: unknown): boolean => {
+    const text = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr ?? '');
+    return /FK_Answers_QuestionOptions|dbo\.Answers|OptionId|already submitted answers/i.test(text);
+  };
+
+  const handleDeleteQuestion = async (questionId: number) => {
+    if (!questionId) {
+      setError('Unable to determine question ID for deletion.');
+      return;
+    }
+    if (!window.confirm('Are you sure you want to delete this question?')) return;
+
+    try {
+      setError(null);
+      const res = await questionServices.deleteQuestion(questionId);
+      setMessage(res?.message || 'Question deleted successfully.');
+      setLockedQuestionIds(prev => prev.filter(id => id !== questionId));
+
+      if (selectedSetId) {
+        const updated = await questionServices.getQuestionsBySet(Number(selectedSetId));
+        setQuestionsList(Array.isArray(updated) ? updated : []);
+      }
+      fetchExams();
+    } catch (err: any) {
+      console.error('Error deleting question:', err);
+      const backendPayload = err?.response?.data;
+      const errorMsg =
+        backendPayload?.message ||
+        backendPayload ||
+        err?.message ||
+        'Failed to delete question.';
+
+      if (isAnsweredOrReferencedError(errorMsg)) {
+        setLockedQuestionIds(prev => (prev.includes(questionId) ? prev : [...prev, questionId]));
+        setError('Cannot delete this question because participants have already answered or it is assigned.');
+      } else {
+        setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+      }
     }
   };
 
@@ -1229,6 +1272,8 @@ export const ESQ_Manage: React.FC = () => {
                       if (!q) return null;
 
                       const target = q.question || q.questionDetails || q;
+                      const questionId = target.id ?? target.Id ?? q.id ?? q.Id;
+                      const isLocked = Boolean(questionId) && lockedQuestionIds.includes(Number(questionId));
 
                       const displayTitle = target.title || target.Title || target.questionText || target.QuestionText || target.name || target.Name || target.question || target.Question || target.text || target.Text || `Question ${idx + 1}`;
                       const displayMarks = target.marks ?? target.Marks ?? target.mark ?? target.Mark ?? target.score ?? target.Score ?? target.points ?? target.Points ?? target.maxMarks ?? target.MaxMarks ?? q.marks ?? q.Marks ?? 5;
@@ -1246,10 +1291,51 @@ export const ESQ_Manage: React.FC = () => {
                       const options = Array.isArray(rawOptions) ? rawOptions : [];
 
                       return (
-                        <li key={q.id || q.Id || target.id || idx} className="manage-item" style={{ padding: '14px 16px', background: 'rgba(255,255,255,0.6)', marginBottom: '12px', borderRadius: '10px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
+                        <li key={questionId || idx} className="manage-item" style={{ padding: '14px 16px', background: 'rgba(255,255,255,0.6)', marginBottom: '12px', borderRadius: '10px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '6px' }}>
                             <strong style={{ fontSize: '1rem', color: '#2b2a28' }}>Q{idx + 1}: {displayTitle}</strong>
-                            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#375534', background: 'rgba(55,85,52,0.1)', padding: '2px 8px', borderRadius: '6px' }}>{displayMarks} Marks</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#375534', background: 'rgba(55,85,52,0.1)', padding: '2px 8px', borderRadius: '6px' }}>{displayMarks} Marks</span>
+                              {Boolean(questionId) && !isLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteQuestion(Number(questionId))}
+                                  aria-label="Delete Question"
+                                  title="Delete Question"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: '#dc3545',
+                                    color: '#fff',
+                                    border: 'none',
+                                    padding: '5px 8px',
+                                    borderRadius: '6px',
+                                    cursor: 'pointer',
+                                    fontSize: '0.8rem',
+                                  }}
+                                >
+                                  <svg
+                                    xmlns="http://www.w3.org/2000/svg"
+                                    width="14"
+                                    height="14"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <polyline points="3 6 5 6 21 6" />
+                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                    <path d="M10 11v6" />
+                                    <path d="M14 11v6" />
+                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
                           </div>
                           {displayDesc && (
                             <p style={{ fontSize: '0.9rem', color: '#6b6252', margin: '4px 0 8px 0' }}>{displayDesc}</p>
