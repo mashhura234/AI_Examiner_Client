@@ -138,6 +138,7 @@ export const Grading: React.FC = () => {
   const [loadingSubmissionId, setLoadingSubmissionId] = useState<number | null>(null);
   const [savingAction, setSavingAction] = useState<boolean>(false);
   const [aiEvaluating, setAiEvaluating] = useState<boolean>(false);
+  const [isAiEvalSuccessModalOpen, setIsAiEvalSuccessModalOpen] = useState<boolean>(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -469,6 +470,7 @@ export const Grading: React.FC = () => {
 
       setLastDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       setMessage('AI evaluation completed and saved as draft. Review scores and click "Submit & Grade" to publish.');
+      setIsAiEvalSuccessModalOpen(true);
     } catch (err: any) {
       setError(extractErrorText(err, 'Failed to run AI evaluation.'));
     } finally {
@@ -599,6 +601,27 @@ export const Grading: React.FC = () => {
 
       {message && <p className="manage-success">{message}</p>}
       {error && <p className="manage-error">{error}</p>}
+
+      {/* AI Evaluation Success Pop-up Modal */}
+      {isAiEvalSuccessModalOpen && (
+        <div className="modal-overlay" style={{ zIndex: 9999 }}>
+          <div className="modal-content" style={{ textAlign: 'center', padding: '30px', maxWidth: '420px' }}>
+            <div style={{ fontSize: '3rem', marginBottom: '10px' }}>✨🎉</div>
+            <h3 style={{ color: '#375534', marginBottom: '10px' }}>AI Evaluation Success</h3>
+            <p style={{ fontSize: '1rem', color: '#2b2a28', marginBottom: '24px', lineHeight: '1.5' }}>
+              AI evaluation completed and saved to draft successfully!
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsAiEvalSuccessModalOpen(false)}
+              className="manage-btn manage-btn--primary"
+              style={{ padding: '10px 24px', width: '100%', fontSize: '1rem' }}
+            >
+              Awesome, Review Marks
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Load Exam Submissions Section */}
       <div className="manage-card" style={{ marginBottom: '20px' }}>

@@ -3,7 +3,7 @@ import axios from '../interceptor'; // Uses your configured Axios instance with 
 const AI_FUNCTION_BASE =
   import.meta.env.VITE_AI_FUNCTION_URL || 'http://localhost:7165/api';
 
-const AI_REQUEST_TIMEOUT_MS = 90000;
+const AI_REQUEST_TIMEOUT_MS = 120000;
 
 export interface AiGenerationResponse {
   success: boolean;

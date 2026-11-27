@@ -3,25 +3,21 @@ import { AppConstants } from "./AppConstants";
 import { navigateTo } from "./Services/navigatorService";
 import { CommonService } from "./Services/commonServices";
 
-// Extend Axios config to include optional isAuthorize
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
   isAuthorize?: boolean;
 }
 
 const axiosInstance = axios.create({
   baseURL: AppConstants.APIBaseUrl,
-  timeout: 10000,
+  timeout: 30000,
   headers: {
     "Content-Type": "application/json",
   },
 });
 
-// Request interceptor
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig): InternalAxiosRequestConfig => {
-    // cast to our custom type to access isAuthorize
     const customConfig = config as InternalAxiosRequestConfig & CustomAxiosRequestConfig;
-
     const isAuthorize = customConfig.isAuthorize ?? true;
 
     if (isAuthorize) {
@@ -32,18 +28,21 @@ axiosInstance.interceptors.request.use(
       }
     }
 
+    // Give Azure Functions AI endpoints a 2-minute timeout
+    if (customConfig.url?.includes("localhost:7165") || customConfig.url?.includes("generate-questions")) {
+      customConfig.timeout = 120000;
+    }
+
     return customConfig;
   },
   (error) => Promise.reject(error)
 );
 
-// Response interceptor
 axiosInstance.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response) {
       const { status, data } = error.response;
-
       switch (status) {
         case 400:
           console.error("Bad Request:", data?.message || data);
@@ -65,6 +64,10 @@ axiosInstance.interceptors.response.use(
         default:
           console.error("Unhandled error:", data?.message || data);
       }
+    } else if (error.code === "ERR_CANCELED" || axios.isCancel(error)) {
+      console.warn("Request canceled:", error.message || "Canceled");
+    } else if (error.code === "ECONNABORTED") {
+      console.error("Request timed out:", error.message);
     } else if (error.request) {
       console.error("No response received:", error.request);
     } else {
