@@ -32,6 +32,16 @@ export const questionServices = {
     return response.data;
   },
 
+  // Update an existing question by ID (multipart/form-data)
+  updateQuestion: async (id: number, formData: FormData): Promise<{ message: string; imageUrl?: string }> => {
+    const response = await api.put<{ message: string; imageUrl?: string }>(`${API_URL}/${id}`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
+  },
+
   // Delete a question by ID
   deleteQuestion: async (id: number): Promise<{ message: string }> => {
     const response = await api.delete<{ message: string }>(`${API_URL}/${id}`);

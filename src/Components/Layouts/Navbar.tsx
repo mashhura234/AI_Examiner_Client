@@ -23,7 +23,12 @@ export const Navbar: React.FC = () => {
 
     useEffect(() => {
         setIsExamMenuOpen(false);
-    }, [location.pathname, location.search]);
+    }, [location.pathname]);
+
+    const handleToggleExamMenuAndShowList = () => {
+        setIsExamMenuOpen(prev => !prev);
+        navigate("/exams?section=list", { state: { esqSection: "list" } });
+    };
 
     const handleSelectExamSection = (section: "exams" | "syllabus" | "grades" | "questions" | "ai") => {
         setIsExamMenuOpen(false);
@@ -46,7 +51,7 @@ export const Navbar: React.FC = () => {
                         <div className="nav-dropdown">
                             <button
                                 type="button"
-                                onClick={() => setIsExamMenuOpen(prev => !prev)}
+                                onClick={handleToggleExamMenuAndShowList}
                                 className={`nav-dropdown-toggle ${isExamManagementActive ? "nav-item-active" : ""}`}
                                 aria-expanded={isExamMenuOpen}
                             >
