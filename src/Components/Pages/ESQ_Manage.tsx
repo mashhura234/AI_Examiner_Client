@@ -13,6 +13,15 @@ import type { QuestionSet, QuestionWithOptionsResponse } from '../../Models/ques
 
 import '../../Styles/ESQ_Manage.css';
 
+const formatLocalDateTimeInput = (value?: string | Date | null): string => {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
 // **COMPONENT: ESQ_MANAGE MAIN CONTAINER**
 export const ESQ_Manage: React.FC = () => {
   const location = useLocation();
@@ -228,9 +237,9 @@ export const ESQ_Manage: React.FC = () => {
     setExamForm({
       name: exam.name || (exam as any).title || '',
       description: exam.description || '',
-      startDate: exam.startDate ? new Date(exam.startDate).toISOString().slice(0, 16) : '',
-      endDate: exam.endDate ? new Date(exam.endDate).toISOString().slice(0, 16) : '',
-      resultPublishDate: exam.resultPublishDate ? new Date(exam.resultPublishDate).toISOString().slice(0, 16) : '',
+      startDate: formatLocalDateTimeInput(exam.startDate),
+      endDate: formatLocalDateTimeInput(exam.endDate),
+      resultPublishDate: formatLocalDateTimeInput(exam.resultPublishDate),
       allowGrading: exam.allowGrading ?? true,
       maxMarks: exam.maxMarks ?? 100,
       minimumMarksRequired: exam.minimumMarksRequired ?? 40,
