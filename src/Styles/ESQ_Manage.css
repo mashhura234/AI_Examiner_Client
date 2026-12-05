@@ -84,17 +84,46 @@ body:has(.manage-page)::after {
   box-shadow: 0 8px 18px rgba(214, 150, 10, 0.35);
 }
 
-/* ---------- Two-Column Dashboard Layout (Filling space matching exam1_2.jpg) ---------- */
-.manage-dashboard-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 2.6fr) minmax(320px, 1fr);
-  gap: 24px;
-  align-items: start;
+/* ---------- Quick Stats 3-Column Card ---------- */
+.esq-quick-stats-widget {
+  margin: 0 0 24px 0;
 }
 
-.dashboard-sidebar {
+.esq-stats-columns {
   display: grid;
-  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.esq-stat-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 6px 16px rgba(90, 65, 20, 0.06);
+}
+
+.esq-stat-value {
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: #2b2a28;
+  line-height: 1.15;
+}
+
+.esq-stat-sub {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #6b6252;
+}
+
+.esq-stat-label {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #5c4d32;
+  margin-top: 4px;
 }
 
 .sidebar-widget {
@@ -132,7 +161,7 @@ body:has(.manage-page)::after {
   align-items: center;
 }
 
-/* ---------- Exam Table Container (Matching exam1_2.jpg) ---------- */
+/* ---------- Exam Table Container ---------- */
 .manage-table-container {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.3) 100%);
   backdrop-filter: blur(22px);
@@ -633,10 +662,7 @@ body:has(.manage-page)::after {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
-  .manage-dashboard-grid {
-    display: block;
-  }
-  .dashboard-sidebar {
-    margin-top: 20px;
+  .esq-stats-columns {
+    grid-template-columns: 1fr;
   }
 }

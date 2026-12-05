@@ -777,30 +777,24 @@ export const ESQ_Manage: React.FC = () => {
       {/* **VIEW 1: EXAM LIST DASHBOARD VIEW** */}
       {viewMode === 'list' && (
         <div style={{ width: '100%' }}>
-          {/* **DASHBOARD SUMMARY CARDS** */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', marginBottom: '24px' }}>
-            <div className="sidebar-widget" style={{ margin: 0 }}>
-              <h4>Quick Stats & Resources</h4>
-              <ul>
-                <li><span>Active Exams: {activeExamsCount} (Total: {totalExamsCount}) ★</span></li>
-                <li><span>Total Syllabi: {totalSyllabiCount} ★</span></li>
-                <li><span>Question Bank Count: {totalQuestionsCount}</span></li>
-              </ul>
-            </div>
-            <div className="sidebar-widget" style={{ margin: 0 }}>
-              <h4>System Status</h4>
-              <ul>
-                <li style={{ background: 'rgba(255,255,255,0.3)', padding: '8px 10px', borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.9rem', color: '#6b6252' }}>System Status: Online</span>
-                  <span style={{ fontWeight: 'bold' }}>●</span>
-                </li>
-              </ul>
-              <button 
-                onClick={() => alert('Navigating to detailed reports...')}
-                className="manage-btn manage-btn--primary"
-                style={{ width: '100%', marginTop: '14px', padding: '10px', fontSize: '0.95rem' }}>
-                Detailed Reports &rarr;
-              </button>
+          {/* **QUICK STATS & RESOURCES 3-COLUMN CARD** */}
+          <div className="sidebar-widget esq-quick-stats-widget">
+            <h4>Quick Stats & Resources</h4>
+            <div className="esq-stats-columns">
+              <div className="esq-stat-col">
+                <span className="esq-stat-value">
+                  {activeExamsCount} <span className="esq-stat-sub">(Total: {totalExamsCount})</span>
+                </span>
+                <span className="esq-stat-label">Active Exams ★</span>
+              </div>
+              <div className="esq-stat-col">
+                <span className="esq-stat-value">{totalSyllabiCount}</span>
+                <span className="esq-stat-label">Total Syllabi ★</span>
+              </div>
+              <div className="esq-stat-col">
+                <span className="esq-stat-value">{totalQuestionsCount}</span>
+                <span className="esq-stat-label">Question Bank Count</span>
+              </div>
             </div>
           </div>
 
