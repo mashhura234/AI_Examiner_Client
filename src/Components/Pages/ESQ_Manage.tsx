@@ -328,7 +328,7 @@ export const ESQ_Manage: React.FC = () => {
     fetchQuestionSyllabi();
   }, [selectedExamForQuestions]);
 
-  // **CREATE SYLLABUS TOPIC HANDLER**
+  // **CREATE & DELETE SYLLABUS TOPIC HANDLERS**
   const handleCreateSyllabus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamForSyllabus) return alert('Select an exam first');
@@ -350,6 +350,30 @@ export const ESQ_Manage: React.FC = () => {
       fetchExams();
     } catch (err: any) {
       setError(err?.response?.data || 'Failed to create syllabus.');
+    }
+  };
+
+  const handleDeleteSyllabus = async (syllabusId: number) => {
+    if (!window.confirm('Are you sure you want to delete this syllabus topic?')) return;
+
+    try {
+      setError(null);
+      const res = await syllabusServices.deleteSyllabus(syllabusId);
+      setMessage(res?.message || 'Syllabus topic deleted successfully.');
+
+      if (selectedExamForSyllabus) {
+        const updated = await syllabusServices.getSyllabusByExamId(Number(selectedExamForSyllabus));
+        const safeUpdated = Array.isArray(updated) ? updated : [];
+        setSyllabusList(safeUpdated);
+
+        if (selectedExamForQuestions === selectedExamForSyllabus) {
+          setQuestionExamSyllabi(safeUpdated);
+        }
+      }
+
+      fetchExams();
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.response?.data || 'Failed to delete syllabus topic.');
     }
   };
 
@@ -1061,8 +1085,25 @@ export const ESQ_Manage: React.FC = () => {
                     <div>
                       <h4>{s.topicName}</h4>
                       <p>{s.description}</p>
-                      <small>Active</small>
+                      <small>{s.status === 2 ? 'Excluded' : 'Active'}</small>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSyllabus(s.id)}
+                      style={{
+                        background: '#dc3545',
+                        color: '#fff',
+                        border: 'none',
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        flexShrink: 0,
+                      }}
+                    >
+                      Delete
+                    </button>
                   </li>
                 ))}
                 {safeSyllabusList.length === 0 && <p>No syllabus topics added yet. Click "+ Upload New Syllabus" to add one.</p>}
