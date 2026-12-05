@@ -5,10 +5,17 @@ import { AuthService } from '../../Services/authServices';
 import { examServices } from '../../Services/examServices';
 import { syllabusServices } from '../../Services/syllabusServices';
 import { questionServices } from '../../Services/questionServices';
+import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import LandingPage from './LandingPage';
 import '../../Styles/Home.css';
 
 const API_BASE_URL = "https://localhost:7240";
+
+interface AssessmentStats {
+  completed: number;
+  invited: number;
+  declined: number;
+}
 
 export const Home: React.FC = () => {
   const isAuthenticated = CommonService.IsAuthenticated();
@@ -24,6 +31,20 @@ export const Home: React.FC = () => {
   const [totalQuestionsCount, setTotalQuestionsCount] = useState<number>(0);
   const [draftsCount, setDraftsCount] = useState<number>(12);
   const [syllabusList, setSyllabusList] = useState<any[]>([]);
+  const [assessmentStats, setAssessmentStats] = useState<AssessmentStats>({
+    completed: 0,
+    invited: 0,
+    declined: 0,
+  });
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    document.body.classList.add('home-no-scroll');
+    return () => {
+      document.body.classList.remove('home-no-scroll');
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -103,6 +124,40 @@ export const Home: React.FC = () => {
         if (allSyllabi.length > 0) {
           setSyllabusList(allSyllabi.slice(0, 2));
         }
+
+        try {
+          const myExams = await assessmentPortalServices.getMyExams();
+          if (Array.isArray(myExams)) {
+            let completed = 0;
+            let invited = 0;
+            let declined = 0;
+
+            for (const item of myExams) {
+              const statusRaw = (item as any).participantStatus ?? (item as any).status;
+              const resultRaw = (item as any).resultStatus;
+              const statusText = String((item as any).statusName || statusRaw || '').toLowerCase();
+              const resultText = String((item as any).resultStatusName || resultRaw || '').toLowerCase();
+
+              if (statusRaw === 3 || statusText.includes('suspend') || statusText.includes('declin')) {
+                declined += 1;
+              } else if (
+                statusRaw === 4 ||
+                statusText.includes('attend') ||
+                statusText.includes('complet') ||
+                resultText.includes('publish') ||
+                resultText.includes('complet')
+              ) {
+                completed += 1;
+              } else if (statusRaw === 1 || statusText.includes('invit')) {
+                invited += 1;
+              }
+            }
+
+            setAssessmentStats({ completed, invited, declined });
+          }
+        } catch {
+          // Keep default 0s if endpoint returns empty or isn't applicable
+        }
       } catch (err) {
         console.error('Failed to fetch dashboard analytics stats', err);
       }
@@ -118,11 +173,10 @@ export const Home: React.FC = () => {
 
   return (
     <div className="home-container">
-      {/* Top Bar with Dynamic User Profile Pill */}
-      <div className="home-topbar">
-        <div className="home-search-wrapper">
-          <span className="search-icon">🔍</span>
-          <input type="text" placeholder="Search everything..." className="home-search-input" />
+      {/* Unified Header Banner: Dashboard Overview & User Profile Pill */}
+      <div className="home-header-banner">
+        <div className="dashboard-header-title">
+          <h2>Dashboard Overview</h2>
         </div>
 
         <div className="home-profile-container">
@@ -140,10 +194,6 @@ export const Home: React.FC = () => {
             <span className="user-fullname">{displayName}</span>
           </div>
         </div>
-      </div>
-
-      <div className="dashboard-header-title">
-        <h2>Dashboard Overview</h2>
       </div>
 
       {/* 2x2 Glassmorphism Dashboard Cards */}
@@ -228,7 +278,12 @@ export const Home: React.FC = () => {
             <button className="home-btn home-btn--accent">+ Generate</button>
           </div>
 
-          <Link to="/questions" className="home-btn home-btn--primary" style={{ marginTop: '12px' }}>
+          <Link
+            to="/exams?section=ai"
+            state={{ esqSection: 'ai' }}
+            className="home-btn home-btn--primary"
+            style={{ marginTop: '12px' }}
+          >
             View Studio &rarr;
           </Link>
         </div>
@@ -237,18 +292,26 @@ export const Home: React.FC = () => {
         <div className="home-dash-card">
           <div className="home-card-header">
             <div className="home-card-icon">🎓</div>
-            <h3>Exam Assessment & Assignment</h3>
+            <div className="home-card-title-group">
+              <h3>Exam Assessment & Assignment</h3>
+              <p className="home-card-subtitle">
+                Track exam responses, take assessments, and assign students.
+              </p>
+            </div>
           </div>
 
-          <div className="home-stats-row">
-            <div className="home-stat-box">
-              <span className="home-stat-number">Active</span>
-              <span className="home-stat-label">Student Exam Portal</span>
+          <div className="home-assessment-grid">
+            <div className="home-assessment-tile is-completed">
+              <span className="home-assessment-num">{assessmentStats.completed}</span>
+              <span className="home-assessment-label">Completed</span>
             </div>
-            <div className="home-stat-divider"></div>
-            <div className="home-stat-box">
-              <span className="home-stat-number">Ready</span>
-              <span className="home-stat-label">Faculty Assign Module</span>
+            <div className="home-assessment-tile is-invited">
+              <span className="home-assessment-num">{assessmentStats.invited}</span>
+              <span className="home-assessment-label">Invited</span>
+            </div>
+            <div className="home-assessment-tile is-declined">
+              <span className="home-assessment-num">{assessmentStats.declined}</span>
+              <span className="home-assessment-label">Declined</span>
             </div>
           </div>
 
