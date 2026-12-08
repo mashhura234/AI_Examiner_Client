@@ -28,6 +28,75 @@ const RESULT_STATUS = {
   Suspended: 4,
 } as const;
 
+type AllowedExamCategory = 'completed' | 'attended' | 'invited' | 'declined' | 'expired';
+
+const getRecentInviteOrderValue = (item: any): number => {
+  const rawId = item?.participantId ?? item?.ParticipantId ?? item?.id ?? item?.Id;
+  const numericId = Number(rawId);
+  if (!Number.isNaN(numericId) && numericId > 0) {
+    return numericId;
+  }
+
+  const examObj = item?.exam || item || {};
+  const startRaw = examObj?.startDate || item?.startDate || item?.StartDate;
+  if (startRaw) {
+    const parsedStart = new Date(startRaw).getTime();
+    if (!Number.isNaN(parsedStart)) return parsedStart;
+  }
+
+  return 0;
+};
+
+const getExamCategory = (item: any, nowMs: number): AllowedExamCategory | null => {
+  const examObj = item?.exam || item || {};
+  const rawStatus =
+    item?.participantStatus ??
+    item?.ParticipantStatus ??
+    item?.status ??
+    examObj?.status ??
+    PARTICIPANT_STATUS.Invited;
+
+  const statusName = String(
+    item?.participantStatusName ??
+      item?.ParticipantStatusName ??
+      item?.statusName ??
+      item?.StatusName ??
+      ''
+  ).toLowerCase();
+
+  const resultStatus = Number(item?.resultStatus ?? item?.ResultStatus ?? RESULT_STATUS.Inactive);
+  const isResultPublished = resultStatus === RESULT_STATUS.Published;
+
+  // Remove "In Progress" (Attended in-progress) and "Suspended"
+  if (
+    rawStatus === PARTICIPANT_STATUS.Attended ||
+    rawStatus === PARTICIPANT_STATUS.Suspended ||
+    statusName.includes('progress') ||
+    statusName.includes('attended') ||
+    statusName.includes('suspend')
+  ) {
+    return null;
+  }
+
+  if (rawStatus === PARTICIPANT_STATUS.Completed || statusName.includes('complet')) {
+    return isResultPublished ? 'completed' : 'attended';
+  }
+
+  if (statusName.includes('declin') || item?.isDeclined === true || item?.declined === true) {
+    return 'declined';
+  }
+
+  const endRaw = examObj?.endDate || item?.endDate || item?.EndDate;
+  const endDateObj = endRaw ? new Date(endRaw) : null;
+  const isExpired = Boolean(endDateObj && !Number.isNaN(endDateObj.getTime()) && endDateObj.getTime() < nowMs);
+
+  if (isExpired || statusName.includes('expir')) {
+    return 'expired';
+  }
+
+  return 'invited';
+};
+
 const formatCountdown = (diffMs: number): string => {
   const totalSeconds = Math.max(0, Math.floor(diffMs / 1000));
   const days = Math.floor(totalSeconds / 86400);
@@ -289,6 +358,10 @@ export const ExamAssessment: React.FC = () => {
     }
   };
 
+  const filteredAndSortedExams = [...assignedExams]
+    .filter(item => getExamCategory(item, nowMs) !== null)
+    .sort((a, b) => getRecentInviteOrderValue(b) - getRecentInviteOrderValue(a));
+
   return (
     <div className="manage-page" style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto' }}>
       <h2>Exam Assessment & Answering Portal</h2>
@@ -374,7 +447,7 @@ export const ExamAssessment: React.FC = () => {
           <p>Loading assigned exams...</p>
         ) : (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {assignedExams.map((item, idx) => {
+            {filteredAndSortedExams.map((item, idx) => {
               const examObj = item.exam || item;
               const participantId = item.participantId ?? item.ParticipantId ?? item.id;
               const examId = item.examId || examObj.id || item.id || item.ExamId;
@@ -396,17 +469,17 @@ export const ExamAssessment: React.FC = () => {
 
               const assignedByUser = examAssignedByMap[examId] || examAssignedByMap[participantId] || 'Faculty / Admin';
 
+              const category = getExamCategory(item, nowMs) || 'invited';
               const status = item.participantStatus ?? item.ParticipantStatus ?? item.status ?? examObj.status ?? PARTICIPANT_STATUS.Invited;
               const resultStatus = item.resultStatus ?? item.ResultStatus ?? RESULT_STATUS.Inactive;
 
-              const isInvited = status === PARTICIPANT_STATUS.Invited;
-              const isAcceptedOrAttended =
-                status === PARTICIPANT_STATUS.Accepted || status === PARTICIPANT_STATUS.Attended;
-              const isCompleted = status === PARTICIPANT_STATUS.Completed;
-              const isSuspended = status === PARTICIPANT_STATUS.Suspended;
-              const isAbsent = status === PARTICIPANT_STATUS.Absent;
+              const isInvited = category === 'invited' && status === PARTICIPANT_STATUS.Invited;
+              const isAccepted = category === 'invited' && status === PARTICIPANT_STATUS.Accepted;
+              const isCompleted = category === 'completed';
+              const isAttended = category === 'attended';
+              const isDeclined = category === 'declined';
+              const isExpired = category === 'expired';
               const canViewResult = isCompleted && resultStatus === RESULT_STATUS.Published;
-              const isExpired = Boolean(endDateObj && !isNaN(endDateObj.getTime()) && endDateObj.getTime() < nowMs);
               const timeUntilStartMs = startDateObj && !isNaN(startDateObj.getTime())
                 ? startDateObj.getTime() - nowMs
                 : 0;
@@ -433,14 +506,10 @@ export const ExamAssessment: React.FC = () => {
                   <div style={{ position: 'absolute', top: '20px', right: '24px' }}>
                     {isCompleted ? (
                       <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#2e7d32', background: 'rgba(46, 125, 50, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Completed</span>
-                    ) : isSuspended ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Suspended</span>
-                    ) : isAbsent ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Absent</span>
-                    ) : status === PARTICIPANT_STATUS.Attended ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1d4ed8', background: 'rgba(29, 78, 216, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>In Progress</span>
-                    ) : status === PARTICIPANT_STATUS.Accepted ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#2e7d32', background: 'rgba(46, 125, 50, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Accepted</span>
+                    ) : isAttended ? (
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1d4ed8', background: 'rgba(29, 78, 216, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Attended</span>
+                    ) : isDeclined ? (
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Declined</span>
                     ) : isExpired ? (
                       <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Expired</span>
                     ) : (
@@ -479,7 +548,7 @@ export const ExamAssessment: React.FC = () => {
 
                   {/* Actions */}
                   <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '8px' }}>
-                    {isInvited && !isExpired && !isCompleted && !isSuspended && !isAbsent && (
+                    {isInvited && !isExpired && !isCompleted && !isAttended && !isDeclined && (
                       <>
                         <button 
                           onClick={() => handleAccept(participantId)}
@@ -496,7 +565,7 @@ export const ExamAssessment: React.FC = () => {
                       </>
                     )}
 
-                    {isAcceptedOrAttended && !isExpired && !isCompleted && (
+                    {isAccepted && !isExpired && !isCompleted && !isAttended && (
                       isWaitingForStart ? (
                         <div
                           style={{
@@ -598,7 +667,7 @@ export const ExamAssessment: React.FC = () => {
                       </button>
                     )}
 
-                    {isCompleted && !canViewResult && (
+                    {isAttended && (
                       <div style={{ fontSize: '0.85rem', color: '#6b6252', fontStyle: 'italic' }}>
                         {isOfflineExam
                           ? 'Answer sheet PDF submitted. Result is not published yet.'
@@ -606,7 +675,7 @@ export const ExamAssessment: React.FC = () => {
                       </div>
                     )}
 
-                    {isExpired && !isCompleted && !isSuspended && !isAbsent && (
+                    {isExpired && !isCompleted && !isAttended && !isDeclined && (
                       <div style={{ fontSize: '0.85rem', color: '#dc3545', fontStyle: 'italic' }}>
                         Exam session expired. Entry is closed.
                       </div>
@@ -616,7 +685,7 @@ export const ExamAssessment: React.FC = () => {
               );
             })}
 
-            {assignedExams.length === 0 && (
+            {filteredAndSortedExams.length === 0 && (
               <p style={{ textAlign: 'center', color: '#6b6252', fontStyle: 'italic' }}>No assigned exams found.</p>
             )}
           </div>
