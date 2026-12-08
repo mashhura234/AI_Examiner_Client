@@ -26,10 +26,12 @@ const formatLocalDateTimeInput = (value?: string | Date | null): string => {
 export const ESQ_Manage: React.FC = () => {
   const location = useLocation();
   const aiGeneratorCardRef = useRef<HTMLDivElement | null>(null);
+  const questionsListCardRef = useRef<HTMLDivElement | null>(null);
 
   // **VIEW, TAB & FEEDBACK STATE**
   const [viewMode, setViewMode] = useState<'list' | 'workspace'>('list');
   const [activeTab, setActiveTab] = useState<'exams' | 'syllabus' | 'grades' | 'questions'>('exams');
+  const [questionAuthoringMode, setQuestionAuthoringMode] = useState<'ai' | 'manual' | 'both'>('ai');
   const [editingExamId, setEditingExamId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
@@ -87,7 +89,7 @@ export const ESQ_Manage: React.FC = () => {
   const [selectedSetId, setSelectedSetId] = useState<number | ''>('');
   const [questionsList, setQuestionsList] = useState<QuestionWithOptionsResponse[]>([]);
   const [lockedQuestionIds, setLockedQuestionIds] = useState<number[]>([]);
-  
+
   const [questionExamSyllabi, setQuestionExamSyllabi] = useState<Syllabus[]>([]);
   const [showSyllabusRef, setShowSyllabusRef] = useState<boolean>(true);
 
@@ -98,7 +100,7 @@ export const ESQ_Manage: React.FC = () => {
   // **5. DASHBOARD STATS & QUESTION AUTHORING STATE**
   const [totalSyllabiCount, setTotalSyllabiCount] = useState<number>(0);
   const [totalQuestionsCount, setTotalQuestionsCount] = useState<number>(0);
-  
+
   const [newSetName, setNewSetName] = useState<string>('');
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
   const [questionTitle, setQuestionTitle] = useState<string>('');
@@ -139,6 +141,7 @@ export const ESQ_Manage: React.FC = () => {
     } else if (targetSection === 'ai') {
       setViewMode('workspace');
       setActiveTab('questions');
+      setQuestionAuthoringMode('ai');
       setTimeout(() => {
         aiGeneratorCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
@@ -153,7 +156,7 @@ export const ESQ_Manage: React.FC = () => {
       const data = await examServices.getMyExams();
       const examArray = Array.isArray(data) ? data : [];
       setExams(examArray);
-      
+
       if (examArray.length > 0) {
         setSelectedExamForSyllabus(prev => (prev === '' ? examArray[0].id : prev));
         setSelectedExamForGrades(prev => (prev === '' ? examArray[0].id : prev));
@@ -166,7 +169,7 @@ export const ESQ_Manage: React.FC = () => {
           try {
             const sylResponse: any = await syllabusServices.getSyllabusByExamId(ex.id);
             let syllabusArray: any[] = [];
-            
+
             if (Array.isArray(sylResponse)) {
               syllabusArray = sylResponse;
             } else if (sylResponse && typeof sylResponse === 'object') {
@@ -342,11 +345,11 @@ export const ESQ_Manage: React.FC = () => {
       setIsSyllabusModalOpen(false);
       const updated = await syllabusServices.getSyllabusByExamId(Number(selectedExamForSyllabus));
       setSyllabusList(Array.isArray(updated) ? updated : []);
-      
+
       if (selectedExamForQuestions === selectedExamForSyllabus) {
         setQuestionExamSyllabi(Array.isArray(updated) ? updated : []);
       }
-      
+
       fetchExams();
     } catch (err: any) {
       setError(err?.response?.data || 'Failed to create syllabus.');
@@ -543,18 +546,18 @@ export const ESQ_Manage: React.FC = () => {
       setError(null);
 
       const promptStr = `Generate questions for examId:${selectedExamForQuestions} and setId:${selectedSetId}, rules: ${aiPrompt}`;
-      
+
       const response = await axios.post(
         `http://localhost:7165/api/generate-questions?q=${encodeURIComponent(promptStr)}`,
         {},
         { timeout: 60000 }
       );
-      
+
       if (response.data && response.data.success) {
         setMessage('✨ AI questions generated and saved to database successfully!');
         setAiPrompt('');
         setIsAiSuccessModalOpen(true);
-        
+
         const data = await questionServices.getQuestionsBySet(Number(selectedSetId));
         setQuestionsList(Array.isArray(data) ? data : []);
         fetchExams();
@@ -620,6 +623,7 @@ export const ESQ_Manage: React.FC = () => {
 
     setError(null);
     setMessage(null);
+    setQuestionAuthoringMode(prev => (prev === 'ai' ? 'manual' : prev));
     setEditingQuestionId(Number(id));
 
     const titleVal =
@@ -662,10 +666,12 @@ export const ESQ_Manage: React.FC = () => {
     setQuestionType(parsedType);
     setQuestionImage(null);
 
-    document.getElementById('manual-question-authoring-card')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
+    setTimeout(() => {
+      document.getElementById('manual-question-authoring-card')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 50);
   };
 
   // **CREATE OR UPDATE QUESTION FORM-DATA HANDLER**
@@ -796,8 +802,13 @@ export const ESQ_Manage: React.FC = () => {
             <p style={{ fontSize: '1rem', color: '#2b2a28', marginBottom: '24px', lineHeight: '1.5' }}>
               AI questions generated and saved to database successfully!
             </p>
-            <button 
-              onClick={() => setIsAiSuccessModalOpen(false)} 
+            <button
+              onClick={() => {
+                setIsAiSuccessModalOpen(false);
+                setTimeout(() => {
+                  questionsListCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }}
               className="manage-btn manage-btn--primary"
               style={{ padding: '10px 24px', width: '100%', fontSize: '1rem' }}
             >
@@ -834,7 +845,7 @@ export const ESQ_Manage: React.FC = () => {
           {/* **ALL EXAMS SECTION HEADER & ADD BUTTON** */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3 style={{ margin: 0 }}>All Exams</h3>
-            <button 
+            <button
               onClick={() => {
                 setEditingExamId(null);
                 setExamForm({
@@ -848,9 +859,9 @@ export const ESQ_Manage: React.FC = () => {
                   minimumMarksRequired: 40,
                   status: 1,
                 });
-                setViewMode('workspace'); 
-                setActiveTab('exams'); 
-              }} 
+                setViewMode('workspace');
+                setActiveTab('exams');
+              }}
               className="manage-btn manage-btn--primary"
               style={{ padding: '8px 20px', fontSize: '0.95rem' }}>
               + ADD EXAM
@@ -889,8 +900,8 @@ export const ESQ_Manage: React.FC = () => {
                       const endYear = endDateObj.getFullYear();
 
                       if (startMonthName === endMonthName && startYear === endYear) {
-                        dateRangeDisplay = startDay === endDay 
-                          ? `${startMonthName} ${startDay}, ${startYear}` 
+                        dateRangeDisplay = startDay === endDay
+                          ? `${startMonthName} ${startDay}, ${startYear}`
                           : `${startMonthName} ${startDay} – ${endDay}, ${startYear}`;
                       } else {
                         dateRangeDisplay = `${startMonthName} ${startDay}, ${startYear} – ${endMonthName} ${endDay}, ${endYear}`;
@@ -923,7 +934,7 @@ export const ESQ_Manage: React.FC = () => {
                     const totalQuestions = (ex as any).totalQuestions ?? (ex as any).questionsCount ?? (ex.maxMarks ? Math.round(ex.maxMarks / 5) : 20);
 
                     const syllabusTitle = examSyllabiMap[ex.id] || (ex as any).syllabusName || 'No Syllabus Assigned';
-                    
+
                     const isArchived = ex.status === 2 || (ex as any).status === 'Archived';
                     const statusLabel = isArchived ? 'Archived' : 'Active';
                     const statusBadgeClass = isArchived ? 'archived' : 'active';
@@ -946,14 +957,14 @@ export const ESQ_Manage: React.FC = () => {
                         <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
                           {!isArchived ? (
                             <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                              <button 
+                              <button
                                 onClick={() => handleEditExam(ex)}
                                 title="Edit Active Exam"
                                 style={{ background: '#375534', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
                               >
                                 Edit
                               </button>
-                              <button 
+                              <button
                                 onClick={() => handleArchiveExam(ex.id)}
                                 title="Archive Exam"
                                 style={{ background: '#d97706', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
@@ -962,7 +973,7 @@ export const ESQ_Manage: React.FC = () => {
                               </button>
                             </div>
                           ) : (
-                            <button 
+                            <button
                               onClick={() => handleDeleteExam(ex.id)}
                               title="Delete Archived Exam"
                               style={{ background: '#dc3545', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
@@ -989,8 +1000,8 @@ export const ESQ_Manage: React.FC = () => {
       {/* **VIEW 2: WORKSPACE SUB-TABS CONTAINER** */}
       {viewMode === 'workspace' && (
         <div>
-          <button 
-            onClick={() => { setEditingExamId(null); resetQuestionAuthoringForm(); setViewMode('list'); }} 
+          <button
+            onClick={() => { setEditingExamId(null); resetQuestionAuthoringForm(); setViewMode('list'); }}
             className="manage-btn manage-btn--secondary"
             style={{ marginBottom: '18px', padding: '8px 16px', fontSize: '0.9rem' }}>
             &larr; Back to All Exams
@@ -998,22 +1009,22 @@ export const ESQ_Manage: React.FC = () => {
 
           {/* **SUB-TABS NAVIGATION BAR** */}
           <div className="esq-subtabs">
-            <button 
+            <button
               onClick={() => setActiveTab('exams')}
               className={`esq-tab-btn ${activeTab === 'exams' ? 'active' : ''}`}>
               Exams
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('syllabus')}
               className={`esq-tab-btn ${activeTab === 'syllabus' ? 'active' : ''}`}>
               Syllabus
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('grades')}
               className={`esq-tab-btn ${activeTab === 'grades' ? 'active' : ''}`}>
               Grades
             </button>
-            <button 
+            <button
               onClick={() => setActiveTab('questions')}
               className={`esq-tab-btn ${activeTab === 'questions' ? 'active' : ''}`}>
               Questions & Sets
@@ -1072,8 +1083,8 @@ export const ESQ_Manage: React.FC = () => {
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h3>Syllabus Integration</h3>
-                <button 
-                  onClick={() => setIsSyllabusModalOpen(true)} 
+                <button
+                  onClick={() => setIsSyllabusModalOpen(true)}
                   className="manage-btn manage-btn--success">
                   + Upload New Syllabus
                 </button>
@@ -1247,7 +1258,7 @@ export const ESQ_Manage: React.FC = () => {
                 )}
               </div>
 
-              {/* **QUESTION SETS & AUTHORING CARD** */}
+              {/* **QUESTION SETS & AUTHORING MODE SWITCHER CARD** */}
               <div className="manage-card">
                 <h3>Question Sets & Authoring</h3>
                 <form onSubmit={handleCreateQuestionSet} className="manage-row" style={{ marginBottom: '20px' }}>
@@ -1256,158 +1267,201 @@ export const ESQ_Manage: React.FC = () => {
                 </form>
 
                 {safeSets.length > 0 && (
-                  <div style={{ marginBottom: '10px' }}>
+                  <div style={{ marginBottom: '14px' }}>
                     <label><strong>Select Question Set: </strong></label>
                     <select value={selectedSetId} onChange={e => setSelectedSetId(Number(e.target.value))}>
                       {safeSets.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                   </div>
                 )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', paddingTop: '10px', borderTop: '1px solid rgba(55, 85, 52, 0.12)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#375534' }}>Authoring Mode:</span>
+                    <button
+                      type="button"
+                      onClick={() => setQuestionAuthoringMode('ai')}
+                      className={`manage-btn ${questionAuthoringMode === 'ai' ? 'manage-btn--primary' : 'manage-btn--secondary'}`}
+                      style={{ padding: '5px 12px', fontSize: '0.85rem' }}
+                    >
+                      ✨ AI Generator
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuestionAuthoringMode('manual')}
+                      className={`manage-btn ${questionAuthoringMode === 'manual' ? 'manage-btn--primary' : 'manage-btn--secondary'}`}
+                      style={{ padding: '5px 12px', fontSize: '0.85rem' }}
+                    >
+                      ✍️ Manual Authoring
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuestionAuthoringMode('both')}
+                      className={`manage-btn ${questionAuthoringMode === 'both' ? 'manage-btn--primary' : 'manage-btn--secondary'}`}
+                      style={{ padding: '5px 12px', fontSize: '0.85rem' }}
+                    >
+                      Show Both
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => questionsListCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="manage-btn manage-btn--secondary"
+                    style={{ padding: '5px 12px', fontSize: '0.85rem' }}
+                  >
+                    ↓ View Questions ({safeQuestionsList.length})
+                  </button>
+                </div>
               </div>
 
               {/* **AI AGENT QUESTION GENERATOR CARD** */}
-              <div
-                ref={aiGeneratorCardRef}
-                className="manage-card"
-                style={{ background: 'linear-gradient(135deg, rgba(235, 245, 238, 0.85), rgba(245, 240, 230, 0.85))', border: '1px solid rgba(55, 85, 52, 0.3)', marginBottom: '20px' }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <h3 style={{ margin: 0, color: '#375534' }}>✨ AI Agent Question Generator</h3>
-                  <span style={{ fontSize: '0.8rem', color: '#375534', fontWeight: 600 }}>Gemini MCP Toolkit</span>
-                </div>
-                <p style={{ fontSize: '0.9rem', color: '#6b6252', marginBottom: '12px' }}>
-                  Provide rules and prompt instructions to let Gemini automatically fetch exam details, review the syllabus, and generate questions directly into your selected Question Set.
-                </p>
+              {(questionAuthoringMode === 'ai' || questionAuthoringMode === 'both') && (
+                <div
+                  ref={aiGeneratorCardRef}
+                  className="manage-card"
+                  style={{ background: 'linear-gradient(135deg, rgba(235, 245, 238, 0.85), rgba(245, 240, 230, 0.85))', border: '1px solid rgba(55, 85, 52, 0.3)', marginBottom: '20px' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <h3 style={{ margin: 0, color: '#375534' }}>✨ AI Agent Question Generator</h3>
+                    <span style={{ fontSize: '0.8rem', color: '#375534', fontWeight: 600 }}>Gemini MCP Toolkit</span>
+                  </div>
+                  <p style={{ fontSize: '0.9rem', color: '#6b6252', marginBottom: '12px' }}>
+                    Provide rules and prompt instructions to let Gemini automatically fetch exam details, review the syllabus, and generate questions directly into your selected Question Set.
+                  </p>
 
-                <form onSubmit={handleAiGenerate}>
-                  <div style={{ marginBottom: '12px' }}>
-                    <label style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>Generation Prompt & Rules</label>
-                    <textarea 
-                      placeholder="e.g., 2 MCQ questions with 3 options and 1 descriptive question on computer networks."
-                      value={aiPrompt}
-                      onChange={e => setAiPrompt(e.target.value)}
-                      rows={2}
-                      style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.15)', background: 'rgba(255,255,255,0.8)' }}
-                      required
-                    />
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                    <span style={{ fontSize: '0.85rem', color: '#375534' }}>
-                      Target: <strong>Exam #{selectedExamForQuestions || 'None'}</strong> | <strong>Set #{selectedSetId || 'None'}</strong>
-                    </span>
-                    <button 
-                      type="submit" 
-                      className="manage-btn manage-btn--primary" 
-                      disabled={aiLoading || !selectedSetId}
-                      style={{ padding: '8px 20px' }}
-                    >
-                      {aiLoading ? 'Generating with AI...' : '✨ Generate & Save Questions'}
-                    </button>
-                  </div>
-                </form>
-              </div>
+                  <form onSubmit={handleAiGenerate}>
+                    <div style={{ marginBottom: '12px' }}>
+                      <label style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>Generation Prompt & Rules</label>
+                      <textarea
+                        placeholder="e.g., 2 MCQ questions with 3 options and 1 descriptive question on computer networks."
+                        value={aiPrompt}
+                        onChange={e => setAiPrompt(e.target.value)}
+                        rows={2}
+                        style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.15)', background: 'rgba(255,255,255,0.8)' }}
+                        required
+                      />
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <span style={{ fontSize: '0.85rem', color: '#375534' }}>
+                        Target: <strong>Exam #{selectedExamForQuestions || 'None'}</strong> | <strong>Set #{selectedSetId || 'None'}</strong>
+                      </span>
+                      <button
+                        type="submit"
+                        className="manage-btn manage-btn--primary"
+                        disabled={aiLoading || !selectedSetId}
+                        style={{ padding: '8px 20px' }}
+                      >
+                        {aiLoading ? 'Generating with AI...' : '✨ Generate & Save Questions'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              )}
 
               {/* **MANUAL QUESTION AUTHORING / EDITING FORM** */}
-              <div id="manual-question-authoring-card" className="manage-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
-                  <h3 style={{ margin: 0 }}>
-                    {editingQuestionId ? `Edit Question #${editingQuestionId}` : 'Manual Question Authoring'}
-                  </h3>
-                  {editingQuestionId && (
-                    <button
-                      type="button"
-                      onClick={resetQuestionAuthoringForm}
-                      className="manage-btn manage-btn--secondary"
-                      style={{ padding: '4px 12px', fontSize: '0.85rem' }}
-                    >
-                      Cancel Edit
-                    </button>
+              {(questionAuthoringMode === 'manual' || questionAuthoringMode === 'both') && (
+                <div id="manual-question-authoring-card" className="manage-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+                    <h3 style={{ margin: 0 }}>
+                      {editingQuestionId ? `Edit Question #${editingQuestionId}` : 'Manual Question Authoring'}
+                    </h3>
+                    {editingQuestionId && (
+                      <button
+                        type="button"
+                        onClick={resetQuestionAuthoringForm}
+                        className="manage-btn manage-btn--secondary"
+                        style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  {!selectedSetId ? (
+                    <p style={{ color: '#6b6252', fontStyle: 'italic' }}>Please create or select a question set above to start adding questions.</p>
+                  ) : (
+                    <form onSubmit={handleCreateQuestion} className="manage-form">
+                      <div>
+                        <label>Question Title</label>
+                        <input type="text" placeholder="Question Title" value={questionTitle} onChange={e => setQuestionTitle(e.target.value)} required />
+                      </div>
+                      <div>
+                        <label>Description (optional)</label>
+                        <textarea placeholder="Description" value={questionDesc} onChange={e => setQuestionDesc(e.target.value)} />
+                      </div>
+                      <div className="manage-row">
+                        <div className="manage-col">
+                          <label>Marks</label>
+                          <input type="number" placeholder="Marks" value={questionMarks} onChange={e => setQuestionMarks(Number(e.target.value))} required />
+                        </div>
+                        <div className="manage-col">
+                          <label>Question Type</label>
+                          <select value={questionType} onChange={e => setQuestionType(Number(e.target.value))}>
+                            <option value={1}>MCQ</option>
+                            <option value={2}>True / False</option>
+                            <option value={3}>Descriptive</option>
+                            <option value={4}>Short Answer</option>
+                            <option value={5}>Code or File</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* **OPTIONS & PER-OPTION IMAGE UPLOAD ROWS (NEW QUESTIONS)** */}
+                      {!editingQuestionId && (questionType === 1 || questionType === 2) && (
+                        <div style={{ margin: '15px 0', padding: '16px', background: 'rgba(255,255,255,0.45)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.7)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                            <label style={{ fontWeight: 600 }}>Answer Options & Correct Answer Designation</label>
+                            <button type="button" onClick={handleAddOptionRow} className="manage-btn manage-btn--secondary" style={{ padding: '4px 12px', fontSize: '0.85rem' }}>+ Add Option</button>
+                          </div>
+                          {questionOptions.map((opt, idx) => (
+                            <div key={idx} className="esq-option-row">
+                              <input
+                                type="text"
+                                placeholder={`Option ${idx + 1} text`}
+                                value={opt.title}
+                                onChange={e => handleOptionChange(idx, 'title', e.target.value)}
+                                className="esq-option-text-input"
+                              />
+                              <label className="esq-option-file-label" title="Attach Option Image (optional)">
+                                <span>{opt.imageFile ? `🖼️ ${opt.imageFile.name}` : '📷 Image'}</span>
+                                <input
+                                  type="file"
+                                  accept=".jpg,.jpeg,.png,.webp,image/*"
+                                  onChange={e => handleOptionChange(idx, 'imageFile', e.target.files ? e.target.files[0] : null)}
+                                />
+                              </label>
+                              <label className="esq-option-correct-label">
+                                <input
+                                  type="checkbox"
+                                  checked={opt.isCorrect}
+                                  onChange={e => handleOptionChange(idx, 'isCorrect', e.target.checked)}
+                                /> Correct
+                              </label>
+                              {questionOptions.length > 2 && (
+                                <button type="button" onClick={() => handleRemoveOptionRow(idx)} className="manage-btn manage-btn--danger esq-option-remove-btn">&times;</button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* **MAIN QUESTION IMAGE UPLOAD INPUT** */}
+                      <div>
+                        <label>{editingQuestionId ? 'Replace Image (optional)' : 'Attach Image (optional)'}</label>
+                        <input type="file" accept=".jpg,.jpeg,.png,.webp,image/*" onChange={e => setQuestionImage(e.target.files ? e.target.files[0] : null)} />
+                      </div>
+
+                      <button type="submit" className="manage-btn manage-btn--primary" style={{ marginTop: '15px' }}>
+                        {editingQuestionId ? 'Update Question' : 'Save Question'}
+                      </button>
+                    </form>
                   )}
                 </div>
-
-                {!selectedSetId ? (
-                  <p style={{ color: '#6b6252', fontStyle: 'italic' }}>Please create or select a question set above to start adding questions.</p>
-                ) : (
-                  <form onSubmit={handleCreateQuestion} className="manage-form">
-                    <div>
-                      <label>Question Title</label>
-                      <input type="text" placeholder="Question Title" value={questionTitle} onChange={e => setQuestionTitle(e.target.value)} required />
-                    </div>
-                    <div>
-                      <label>Description (optional)</label>
-                      <textarea placeholder="Description" value={questionDesc} onChange={e => setQuestionDesc(e.target.value)} />
-                    </div>
-                    <div className="manage-row">
-                      <div className="manage-col">
-                        <label>Marks</label>
-                        <input type="number" placeholder="Marks" value={questionMarks} onChange={e => setQuestionMarks(Number(e.target.value))} required />
-                      </div>
-                      <div className="manage-col">
-                        <label>Question Type</label>
-                        <select value={questionType} onChange={e => setQuestionType(Number(e.target.value))}>
-                          <option value={1}>MCQ</option>
-                          <option value={2}>True / False</option>
-                          <option value={3}>Descriptive</option>
-                          <option value={4}>Short Answer</option>
-                          <option value={5}>Code or File</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* **OPTIONS & PER-OPTION IMAGE UPLOAD ROWS (NEW QUESTIONS)** */}
-                    {!editingQuestionId && (questionType === 1 || questionType === 2) && (
-                      <div style={{ margin: '15px 0', padding: '16px', background: 'rgba(255,255,255,0.45)', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.7)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                          <label style={{ fontWeight: 600 }}>Answer Options & Correct Answer Designation</label>
-                          <button type="button" onClick={handleAddOptionRow} className="manage-btn manage-btn--secondary" style={{ padding: '4px 12px', fontSize: '0.85rem' }}>+ Add Option</button>
-                        </div>
-                        {questionOptions.map((opt, idx) => (
-                          <div key={idx} className="esq-option-row">
-                            <input 
-                              type="text" 
-                              placeholder={`Option ${idx + 1} text`} 
-                              value={opt.title} 
-                              onChange={e => handleOptionChange(idx, 'title', e.target.value)} 
-                              className="esq-option-text-input"
-                            />
-                            <label className="esq-option-file-label" title="Attach Option Image (optional)">
-                              <span>{opt.imageFile ? `🖼️ ${opt.imageFile.name}` : '📷 Image'}</span>
-                              <input
-                                type="file"
-                                accept=".jpg,.jpeg,.png,.webp,image/*"
-                                onChange={e => handleOptionChange(idx, 'imageFile', e.target.files ? e.target.files[0] : null)}
-                              />
-                            </label>
-                            <label className="esq-option-correct-label">
-                              <input 
-                                type="checkbox" 
-                                checked={opt.isCorrect} 
-                                onChange={e => handleOptionChange(idx, 'isCorrect', e.target.checked)} 
-                              /> Correct
-                            </label>
-                            {questionOptions.length > 2 && (
-                              <button type="button" onClick={() => handleRemoveOptionRow(idx)} className="manage-btn manage-btn--danger esq-option-remove-btn">&times;</button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* **MAIN QUESTION IMAGE UPLOAD INPUT** */}
-                    <div>
-                      <label>{editingQuestionId ? 'Replace Image (optional)' : 'Attach Image (optional)'}</label>
-                      <input type="file" accept=".jpg,.jpeg,.png,.webp,image/*" onChange={e => setQuestionImage(e.target.files ? e.target.files[0] : null)} />
-                    </div>
-
-                    <button type="submit" className="manage-btn manage-btn--primary" style={{ marginTop: '15px' }}>
-                      {editingQuestionId ? 'Update Question' : 'Save Question'}
-                    </button>
-                  </form>
-                )}
-              </div>
+              )}
 
               {/* **CREATED QUESTIONS & OPTION IMAGES PREVIEW LIST** */}
-              <div className="manage-card" style={{ marginTop: '20px' }}>
+              <div ref={questionsListCardRef} className="manage-card" style={{ marginTop: '20px' }}>
                 <h3>Questions in Selected Set ({safeQuestionsList.length})</h3>
                 <ul className="manage-list">
                   {safeQuestionsList.length > 0 ? (
@@ -1421,7 +1475,7 @@ export const ESQ_Manage: React.FC = () => {
                       const displayTitle = target.title || target.Title || target.questionText || target.QuestionText || target.name || target.Name || target.question || target.Question || target.text || target.Text || `Question ${idx + 1}`;
                       const displayMarks = target.marks ?? target.Marks ?? target.mark ?? target.Mark ?? target.score ?? target.Score ?? target.points ?? target.Points ?? target.maxMarks ?? target.MaxMarks ?? q.marks ?? q.Marks ?? 5;
                       const displayDesc = target.description || target.Description || target.details || target.Details || q.description || q.Description || '';
-                      
+
                       const rawImageUrl: string = target.imageUrl || target.ImageUrl || target.imagePath || target.ImagePath || q.imageUrl || q.imagePath || '';
                       const fullImageUrl = rawImageUrl
                         ? (rawImageUrl.startsWith('http') ? rawImageUrl : `${backendOrigin}${rawImageUrl.startsWith('/') ? '' : '/'}${rawImageUrl}`)
@@ -1519,12 +1573,12 @@ export const ESQ_Manage: React.FC = () => {
                           {displayDesc && (
                             <p style={{ fontSize: '0.9rem', color: '#6b6252', margin: '4px 0 8px 0' }}>{displayDesc}</p>
                           )}
-                          
+
                           {fullImageUrl && (
                             <div style={{ margin: '10px 0' }}>
-                              <img 
-                                src={fullImageUrl} 
-                                alt="Question Attachment" 
+                              <img
+                                src={fullImageUrl}
+                                alt="Question Attachment"
                                 className="esq-preview-question-img"
                               />
                             </div>
