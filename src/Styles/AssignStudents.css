@@ -132,6 +132,51 @@ body:has(.ap-page) {
   background: rgba(242, 178, 31, 0.25);
 }
 
+.ap-row-select {
+  min-width: 130px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 90, 30, 0.25);
+  background: rgba(255, 255, 255, 0.78);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #2b2a28;
+  outline: none;
+  cursor: pointer;
+}
+
+.ap-type-pill-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(120, 90, 30, 0.22);
+  gap: 2px;
+}
+
+.ap-pill-option {
+  border: none;
+  background: transparent;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5c4d32;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ap-pill-option.is-active.is-online {
+  background: rgba(59, 130, 246, 0.22);
+  color: #1d4ed8;
+}
+
+.ap-pill-option.is-active.is-offline {
+  background: rgba(217, 119, 6, 0.22);
+  color: #b45309;
+}
+
 .ap-type-badge {
   display: inline-block;
   padding: 4px 12px;

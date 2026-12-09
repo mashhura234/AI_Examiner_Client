@@ -10,20 +10,26 @@ import type { Syllabus } from '../../Models/syllabusModel';
 import type { AssignStudentsDto, UserDto, UserFilter } from '../../Models/assessmentPortalModel';
 import '../../Styles/AssignStudents.css';
 
+interface RowAssignmentConfig {
+  setId: number | '';
+  type: number; // 1: Online, 2: Offline
+}
+
 export const AssignStudents: React.FC = () => {
   const toast = useToast();
 
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | ''>('');
   const [sets, setSets] = useState<QuestionSet[]>([]);
-  const [selectedSetId, setSelectedSetId] = useState<number | ''>('');
   const [syllabusList, setSyllabusList] = useState<Syllabus[]>([]);
   const [selectedSyllabusId, setSelectedSyllabusId] = useState<number | ''>('');
-  const [examType, setExamType] = useState<number>(1); // 1: Online, 2: Offline
-  
+
   const [usersList, setUsersList] = useState<UserDto[]>([]);
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
+  const [rowConfigs, setRowConfigs] = useState<{ [userId: number]: RowAssignmentConfig }>({});
   const [userFilter, setUserFilter] = useState<UserFilter>({ search: '', pageNumber: 1, pageSize: 10 });
+
+  const defaultSetId: number | '' = sets.length > 0 ? sets[0].id : '';
 
   const fetchFacultyExams = async () => {
     try {
@@ -52,13 +58,26 @@ export const AssignStudents: React.FC = () => {
   // Fetch Question Sets and Syllabus when Selected Exam changes
   useEffect(() => {
     if (selectedExamId === '') return;
-    
+
     const fetchExamData = async () => {
       try {
         const setsData = await questionServices.getSetsByExam(Number(selectedExamId));
         setSets(setsData);
-        if (setsData.length > 0) setSelectedSetId(setsData[0].id);
-        else setSelectedSetId('');
+        const firstSetId: number | '' = setsData.length > 0 ? setsData[0].id : '';
+        setRowConfigs(prev => {
+          const updated: { [userId: number]: RowAssignmentConfig } = {};
+          Object.entries(prev).forEach(([idStr, cfg]) => {
+            const validSet =
+              cfg.setId !== '' && setsData.some(s => s.id === Number(cfg.setId))
+                ? cfg.setId
+                : firstSetId;
+            updated[Number(idStr)] = {
+              setId: validSet,
+              type: cfg.type === 2 ? 2 : 1,
+            };
+          });
+          return updated;
+        });
       } catch (err) {
         toast.error('Failed to fetch question sets.');
       }
@@ -77,8 +96,36 @@ export const AssignStudents: React.FC = () => {
     fetchExamData();
   }, [selectedExamId]);
 
+  const getRowConfig = (userId: number): RowAssignmentConfig => {
+    const existing = rowConfigs[userId];
+    return {
+      setId: existing?.setId ?? defaultSetId,
+      type: existing?.type === 2 ? 2 : 1,
+    };
+  };
+
+  const handleRowSetChange = (userId: number, setId: number | '') => {
+    setRowConfigs(prev => ({
+      ...prev,
+      [userId]: {
+        setId,
+        type: prev[userId]?.type === 2 ? 2 : 1,
+      },
+    }));
+  };
+
+  const handleRowTypeToggle = (userId: number, nextType: number) => {
+    setRowConfigs(prev => ({
+      ...prev,
+      [userId]: {
+        setId: prev[userId]?.setId ?? defaultSetId,
+        type: nextType === 2 ? 2 : 1,
+      },
+    }));
+  };
+
   const toggleUserSelection = (userId: number) => {
-    setSelectedUserIds(prev => 
+    setSelectedUserIds(prev =>
       prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
     );
   };
@@ -94,13 +141,15 @@ export const AssignStudents: React.FC = () => {
 
   const handleAssignStudents = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSetId) {
-      toast.warning('Please select a question set.');
-      return;
-    }
 
     if (selectedUserIds.length === 0) {
       toast.warning('Please select at least one student from the table.');
+      return;
+    }
+
+    const missingSetStudent = selectedUserIds.find(id => !getRowConfig(id).setId);
+    if (missingSetStudent !== undefined) {
+      toast.warning('Please select a question set for every selected student.');
       return;
     }
 
@@ -112,15 +161,38 @@ export const AssignStudents: React.FC = () => {
     });
     if (!confirmed) return;
 
-    const dto: AssignStudentsDto = {
-      setId: Number(selectedSetId),
-      type: examType,
-      userIds: selectedUserIds,
-    };
+    // Group selected students by (setId, type) so each distinct configuration is assigned cleanly
+    const groupedMap = new Map<string, AssignStudentsDto>();
+    selectedUserIds.forEach(userId => {
+      const cfg = getRowConfig(userId);
+      const setIdNum = Number(cfg.setId);
+      const typeNum = cfg.type === 2 ? 2 : 1;
+      const key = `${setIdNum}__${typeNum}`;
+      const existingGroup = groupedMap.get(key);
+      if (existingGroup) {
+        existingGroup.userIds.push(userId);
+      } else {
+        groupedMap.set(key, {
+          setId: setIdNum,
+          type: typeNum,
+          userIds: [userId],
+        });
+      }
+    });
 
     try {
-      const res = await assessmentPortalServices.assignStudents(dto);
-      const successMsg = res.message || 'Students assigned and invited successfully.';
+      let lastMessage = '';
+      for (const dto of groupedMap.values()) {
+        const res = await assessmentPortalServices.assignStudents(dto);
+        if (res?.message) {
+          lastMessage = res.message;
+        }
+      }
+
+      const successMsg =
+        groupedMap.size === 1 && lastMessage
+          ? lastMessage
+          : 'Students assigned and invited successfully.';
       toast.success(successMsg);
       setSelectedUserIds([]);
     } catch (err: any) {
@@ -131,13 +203,11 @@ export const AssignStudents: React.FC = () => {
   };
 
   const currentExamName = exams.find(e => e.id === Number(selectedExamId))?.name || 'Selected Exam';
-  const currentSetName = sets.find(s => s.id === Number(selectedSetId))?.name || 'Selected Set';
   const currentSyllabusName = syllabusList.find(s => s.id === Number(selectedSyllabusId))?.topicName || 'Selected Syllabus';
-  const currentExamTypeName = examType === 1 ? 'Online' : 'Offline';
 
   return (
     <div className="ap-page">
-      <h2>Faculty: Assign Students</h2>
+      <h2>Assign Participants</h2>
 
       <form onSubmit={handleAssignStudents}>
         {/* SECTION 1: Exam Configuration */}
@@ -154,28 +224,11 @@ export const AssignStudents: React.FC = () => {
             </div>
 
             <div className="ap-config-field">
-              <label>Question Set:</label>
-              <select value={selectedSetId} onChange={e => setSelectedSetId(Number(e.target.value))}>
-                {sets.map(s => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="ap-config-field">
               <label>Syllabus:</label>
               <select value={selectedSyllabusId} onChange={e => setSelectedSyllabusId(Number(e.target.value))}>
                 {syllabusList.map(s => (
                   <option key={s.id} value={s.id}>{s.topicName}</option>
                 ))}
-              </select>
-            </div>
-
-            <div className="ap-config-field">
-              <label>Exam Type:</label>
-              <select value={examType} onChange={e => setExamType(Number(e.target.value))}>
-                <option value={1}>Online</option>
-                <option value={2}>Offline</option>
               </select>
             </div>
           </div>
@@ -184,13 +237,13 @@ export const AssignStudents: React.FC = () => {
         {/* SECTION 2: Select Students Table */}
         <div className="ap-card ap-table-section">
           <div className="ap-table-header-row">
-            <h3>Select Students</h3>
+            <h3>Select Participants</h3>
             <div className="ap-search-wrapper">
-              <input 
-                type="text" 
-                value={userFilter.search || ''} 
-                onChange={e => setUserFilter({ ...userFilter, search: e.target.value, pageNumber: 1 })} 
-                placeholder="Search students by name or username..." 
+              <input
+                type="text"
+                value={userFilter.search || ''}
+                onChange={e => setUserFilter({ ...userFilter, search: e.target.value, pageNumber: 1 })}
+                placeholder="Search by name or username..."
                 className="ap-search-input"
               />
             </div>
@@ -201,13 +254,13 @@ export const AssignStudents: React.FC = () => {
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>
-                    <input 
-                      type="checkbox" 
+                    <input
+                      type="checkbox"
                       onChange={handleSelectAll}
                       checked={usersList.length > 0 && selectedUserIds.length === usersList.length}
                     />
                   </th>
-                  <th>Student</th>
+                  <th>Participant</th>
                   <th>Exam Name</th>
                   <th>Question Set</th>
                   <th>Syllabus</th>
@@ -224,11 +277,19 @@ export const AssignStudents: React.FC = () => {
                 ) : (
                   usersList.map(user => {
                     const isChecked = selectedUserIds.includes(user.id);
+                    const cfg = getRowConfig(user.id);
+                    const isOffline = cfg.type === 2;
+
                     return (
-                      <tr key={user.id} className={isChecked ? 'selected-row' : ''} onClick={() => toggleUserSelection(user.id)} style={{ cursor: 'pointer' }}>
+                      <tr
+                        key={user.id}
+                        className={isChecked ? 'selected-row' : ''}
+                        onClick={() => toggleUserSelection(user.id)}
+                        style={{ cursor: 'pointer' }}
+                      >
                         <td onClick={e => e.stopPropagation()}>
-                          <input 
-                            type="checkbox" 
+                          <input
+                            type="checkbox"
                             checked={isChecked}
                             onChange={() => toggleUserSelection(user.id)}
                           />
@@ -240,10 +301,48 @@ export const AssignStudents: React.FC = () => {
                           </div>
                         </td>
                         <td>{currentExamName}</td>
-                        <td>{currentSetName}</td>
+                        <td onClick={e => e.stopPropagation()}>
+                          <select
+                            aria-label={`Question set for ${user.firstName} ${user.lastName}`}
+                            className="ap-row-select"
+                            value={cfg.setId}
+                            onChange={e =>
+                              handleRowSetChange(user.id, e.target.value ? Number(e.target.value) : '')
+                            }
+                          >
+                            {sets.length === 0 ? (
+                              <option value="">No sets available</option>
+                            ) : (
+                              sets.map(s => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </td>
                         <td>{currentSyllabusName}</td>
-                        <td>
-                          <span className="ap-type-badge">{currentExamTypeName}</span>
+                        <td onClick={e => e.stopPropagation()}>
+                          <div
+                            className="ap-type-pill-switch"
+                            role="group"
+                            aria-label={`Exam type for ${user.firstName} ${user.lastName}`}
+                          >
+                            <button
+                              type="button"
+                              className={`ap-pill-option ${!isOffline ? 'is-active is-online' : ''}`}
+                              onClick={() => handleRowTypeToggle(user.id, 1)}
+                            >
+                              Online
+                            </button>
+                            <button
+                              type="button"
+                              className={`ap-pill-option ${isOffline ? 'is-active is-offline' : ''}`}
+                              onClick={() => handleRowTypeToggle(user.id, 2)}
+                            >
+                              Offline
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

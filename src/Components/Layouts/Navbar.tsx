@@ -113,7 +113,7 @@ export const Navbar: React.FC = () => {
                             to="/faculty/assign-students" 
                             className={location.pathname === "/faculty/assign-students" ? "nav-item-active" : ""}
                         >
-                            Faculty: Assign Students
+                            Assign Participants
                         </Link>
                         <Link 
                             to="/grading" 
