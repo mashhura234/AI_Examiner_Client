@@ -32,6 +32,7 @@ export const ESQ_Manage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'list' | 'workspace'>('list');
   const [activeTab, setActiveTab] = useState<'exams' | 'syllabus' | 'grades' | 'questions'>('exams');
   const [questionAuthoringMode, setQuestionAuthoringMode] = useState<'ai' | 'manual' | 'both'>('ai');
+  const [showQuestionsList, setShowQuestionsList] = useState<boolean>(false);
   const [editingExamId, setEditingExamId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
@@ -434,6 +435,7 @@ export const ESQ_Manage: React.FC = () => {
   // **FETCH QUESTION SETS FOR SELECTED EXAM EFFECT**
   useEffect(() => {
     if (!selectedExamForQuestions) return;
+    setShowQuestionsList(false);
     const fetchSets = async () => {
       try {
         const data = await questionServices.getSetsByExam(Number(selectedExamForQuestions));
@@ -455,6 +457,7 @@ export const ESQ_Manage: React.FC = () => {
   // **FETCH QUESTIONS FOR SELECTED SET EFFECT**
   useEffect(() => {
     if (!selectedSetId) return;
+    setShowQuestionsList(false);
     const fetchQuestions = async () => {
       try {
         const data = await questionServices.getQuestionsBySet(Number(selectedSetId));
@@ -772,12 +775,30 @@ export const ESQ_Manage: React.FC = () => {
     }
   };
 
+  const handleRevealAndScrollToQuestions = () => {
+    setShowQuestionsList(true);
+    setTimeout(() => {
+      questionsListCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   // **SAFE DERIVED DATA & BACKEND IMAGE ORIGIN**
   const safeExams = Array.isArray(exams) ? exams : [];
   const safeSyllabusList = Array.isArray(syllabusList) ? syllabusList : [];
   const safeGradesList = Array.isArray(gradesList) ? gradesList : [];
   const safeSets = Array.isArray(sets) ? sets : [];
   const safeQuestionsList = Array.isArray(questionsList) ? questionsList : [];
+
+  const selectedExamObj = safeExams.find(ex => Number(ex.id) === Number(selectedExamForQuestions));
+  const selectedSetObj = safeSets.find(s => Number(s.id) === Number(selectedSetId));
+
+  const targetExamLabel = selectedExamObj
+    ? (selectedExamObj.name || (selectedExamObj as any).title || `Exam #${selectedExamObj.id}`)
+    : (selectedExamForQuestions ? `Exam #${selectedExamForQuestions}` : 'None');
+
+  const targetSetLabel = selectedSetObj
+    ? (selectedSetObj.name || (selectedSetObj as any).title || `Set #${selectedSetObj.id}`)
+    : (selectedSetId ? `Set #${selectedSetId}` : 'None');
 
   const activeExamsCount = safeExams.filter(ex => ex.status !== 2 && (ex as any).status !== 'Archived').length;
   const totalExamsCount = safeExams.length;
@@ -805,9 +826,7 @@ export const ESQ_Manage: React.FC = () => {
             <button
               onClick={() => {
                 setIsAiSuccessModalOpen(false);
-                setTimeout(() => {
-                  questionsListCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }, 60);
+                handleRevealAndScrollToQuestions();
               }}
               className="manage-btn manage-btn--primary"
               style={{ padding: '10px 24px', width: '100%', fontSize: '1rem' }}
@@ -1306,11 +1325,17 @@ export const ESQ_Manage: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => questionsListCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                    className="manage-btn manage-btn--secondary"
+                    onClick={() => {
+                      if (showQuestionsList) {
+                        setShowQuestionsList(false);
+                      } else {
+                        handleRevealAndScrollToQuestions();
+                      }
+                    }}
+                    className={`manage-btn ${showQuestionsList ? 'manage-btn--primary' : 'manage-btn--secondary'}`}
                     style={{ padding: '5px 12px', fontSize: '0.85rem' }}
                   >
-                    ↓ View Questions ({safeQuestionsList.length})
+                    {showQuestionsList ? `Hide Questions (${safeQuestionsList.length})` : `View Questions (${safeQuestionsList.length})`}
                   </button>
                 </div>
               </div>
@@ -1344,7 +1369,7 @@ export const ESQ_Manage: React.FC = () => {
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                       <span style={{ fontSize: '0.85rem', color: '#375534' }}>
-                        Target: <strong>Exam #{selectedExamForQuestions || 'None'}</strong> | <strong>Set #{selectedSetId || 'None'}</strong>
+                        Target: <strong>{targetExamLabel}</strong> | <strong>{targetSetLabel}</strong>
                       </span>
                       <button
                         type="submit"
@@ -1460,167 +1485,179 @@ export const ESQ_Manage: React.FC = () => {
                 </div>
               )}
 
-              {/* **CREATED QUESTIONS & OPTION IMAGES PREVIEW LIST** */}
-              <div ref={questionsListCardRef} className="manage-card" style={{ marginTop: '20px' }}>
-                <h3>Questions in Selected Set ({safeQuestionsList.length})</h3>
-                <ul className="manage-list">
-                  {safeQuestionsList.length > 0 ? (
-                    safeQuestionsList.map((q: any, idx: number) => {
-                      if (!q) return null;
+              {/* **CREATED QUESTIONS & OPTION IMAGES PREVIEW LIST (SHOWN ON VIEW QUESTIONS)** */}
+              {showQuestionsList && (
+                <div ref={questionsListCardRef} className="manage-card" style={{ marginTop: '20px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h3 style={{ margin: 0 }}>Questions in Selected Set ({safeQuestionsList.length})</h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuestionsList(false)}
+                      className="manage-btn manage-btn--secondary"
+                      style={{ padding: '4px 12px', fontSize: '0.85rem' }}
+                    >
+                      Hide Questions
+                    </button>
+                  </div>
+                  <ul className="manage-list">
+                    {safeQuestionsList.length > 0 ? (
+                      safeQuestionsList.map((q: any, idx: number) => {
+                        if (!q) return null;
 
-                      const target = q.question || q.questionDetails || q;
-                      const questionId = target.id ?? target.Id ?? q.id ?? q.Id;
-                      const isLocked = Boolean(questionId) && lockedQuestionIds.includes(Number(questionId));
+                        const target = q.question || q.questionDetails || q;
+                        const questionId = target.id ?? target.Id ?? q.id ?? q.Id;
+                        const isLocked = Boolean(questionId) && lockedQuestionIds.includes(Number(questionId));
 
-                      const displayTitle = target.title || target.Title || target.questionText || target.QuestionText || target.name || target.Name || target.question || target.Question || target.text || target.Text || `Question ${idx + 1}`;
-                      const displayMarks = target.marks ?? target.Marks ?? target.mark ?? target.Mark ?? target.score ?? target.Score ?? target.points ?? target.Points ?? target.maxMarks ?? target.MaxMarks ?? q.marks ?? q.Marks ?? 5;
-                      const displayDesc = target.description || target.Description || target.details || target.Details || q.description || q.Description || '';
+                        const displayTitle = target.title || target.Title || target.questionText || target.QuestionText || target.name || target.Name || target.question || target.Question || target.text || target.Text || `Question ${idx + 1}`;
+                        const displayMarks = target.marks ?? target.Marks ?? target.mark ?? target.Mark ?? target.score ?? target.Score ?? target.points ?? target.Points ?? target.maxMarks ?? target.MaxMarks ?? q.marks ?? q.Marks ?? 5;
+                        const displayDesc = target.description || target.Description || target.details || target.Details || q.description || q.Description || '';
 
-                      const rawImageUrl: string = target.imageUrl || target.ImageUrl || target.imagePath || target.ImagePath || q.imageUrl || q.imagePath || '';
-                      const fullImageUrl = rawImageUrl
-                        ? (rawImageUrl.startsWith('http') ? rawImageUrl : `${backendOrigin}${rawImageUrl.startsWith('/') ? '' : '/'}${rawImageUrl}`)
-                        : '';
+                        const rawImageUrl: string = target.imageUrl || target.ImageUrl || target.imagePath || target.ImagePath || q.imageUrl || q.imagePath || '';
+                        const fullImageUrl = rawImageUrl
+                          ? (rawImageUrl.startsWith('http') ? rawImageUrl : `${backendOrigin}${rawImageUrl.startsWith('/') ? '' : '/'}${rawImageUrl}`)
+                          : '';
 
-                      let rawOptions = target.options || target.Options || q.options || q.Options || [];
-                      if (typeof rawOptions === 'string') {
-                        try { rawOptions = JSON.parse(rawOptions); } catch { rawOptions = []; }
-                      }
-                      const options = Array.isArray(rawOptions) ? rawOptions : [];
+                        let rawOptions = target.options || target.Options || q.options || q.Options || [];
+                        if (typeof rawOptions === 'string') {
+                          try { rawOptions = JSON.parse(rawOptions); } catch { rawOptions = []; }
+                        }
+                        const options = Array.isArray(rawOptions) ? rawOptions : [];
 
-                      return (
-                        <li key={questionId || idx} className="manage-item" style={{ padding: '14px 16px', background: 'rgba(255,255,255,0.6)', marginBottom: '12px', borderRadius: '10px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '6px' }}>
-                            <strong style={{ fontSize: '1rem', color: '#2b2a28' }}>Q{idx + 1}: {displayTitle}</strong>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                              <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#375534', background: 'rgba(55,85,52,0.1)', padding: '2px 8px', borderRadius: '6px' }}>{displayMarks} Marks</span>
-                              {Boolean(questionId) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartEditQuestion(q, idx)}
-                                  aria-label="Edit Question"
-                                  title="Edit Question"
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    background: '#375534',
-                                    color: '#fff',
-                                    border: 'none',
-                                    padding: '5px 8px',
-                                    borderRadius: '6px',
-                                    cursor: 'pointer',
-                                    fontSize: '0.8rem',
-                                  }}
-                                >
-                                  <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
+                        return (
+                          <li key={questionId || idx} className="manage-item" style={{ padding: '14px 16px', background: 'rgba(255,255,255,0.6)', marginBottom: '12px', borderRadius: '10px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '6px' }}>
+                              <strong style={{ fontSize: '1rem', color: '#2b2a28' }}>Q{idx + 1}: {displayTitle}</strong>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#375534', background: 'rgba(55,85,52,0.1)', padding: '2px 8px', borderRadius: '6px' }}>{displayMarks} Marks</span>
+                                {Boolean(questionId) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditQuestion(q, idx)}
+                                    aria-label="Edit Question"
+                                    title="Edit Question"
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      background: '#375534',
+                                      color: '#fff',
+                                      border: 'none',
+                                      padding: '5px 8px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      fontSize: '0.8rem',
+                                    }}
                                   >
-                                    <path d="M12 20h9" />
-                                    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-                                  </svg>
-                                </button>
-                              )}
-                              {Boolean(questionId) && !isLocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteQuestion(Number(questionId))}
-                                  aria-label="Delete Question"
-                                  title="Delete Question"
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    background: '#dc3545',
-                                    color: '#fff',
-                                    border: 'none',
-                                    padding: '5px 8px',
-                                    borderRadius: '6px',
-                                    cursor: 'pointer',
-                                    fontSize: '0.8rem',
-                                  }}
-                                >
-                                  <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    width="14"
-                                    height="14"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    aria-hidden="true"
+                                    <svg
+                                      xmlns="http://www.w3.org/2000/svg"
+                                      width="14"
+                                      height="14"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <path d="M12 20h9" />
+                                      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                                    </svg>
+                                  </button>
+                                )}
+                                {Boolean(questionId) && !isLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteQuestion(Number(questionId))}
+                                    aria-label="Delete Question"
+                                    title="Delete Question"
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      background: '#dc3545',
+                                      color: '#fff',
+                                      border: 'none',
+                                      padding: '5px 8px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      fontSize: '0.8rem',
+                                    }}
                                   >
-                                    <polyline points="3 6 5 6 21 6" />
-                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                    <path d="M10 11v6" />
-                                    <path d="M14 11v6" />
-                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                                  </svg>
-                                </button>
-                              )}
+                                    <svg
+                                      xmlns="http://www.w3.org/2000/svg"
+                                      width="14"
+                                      height="14"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <polyline points="3 6 5 6 21 6" />
+                                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                      <path d="M10 11v6" />
+                                      <path d="M14 11v6" />
+                                      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                                    </svg>
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                          {displayDesc && (
-                            <p style={{ fontSize: '0.9rem', color: '#6b6252', margin: '4px 0 8px 0' }}>{displayDesc}</p>
-                          )}
+                            {displayDesc && (
+                              <p style={{ fontSize: '0.9rem', color: '#6b6252', margin: '4px 0 8px 0' }}>{displayDesc}</p>
+                            )}
 
-                          {fullImageUrl && (
-                            <div style={{ margin: '10px 0' }}>
-                              <img
-                                src={fullImageUrl}
-                                alt="Question Attachment"
-                                className="esq-preview-question-img"
-                              />
-                            </div>
-                          )}
+                            {fullImageUrl && (
+                              <div style={{ margin: '10px 0' }}>
+                                <img
+                                  src={fullImageUrl}
+                                  alt="Question Attachment"
+                                  className="esq-preview-question-img"
+                                />
+                              </div>
+                            )}
 
-                          {options.length > 0 && (
-                            <div style={{ marginTop: '8px', paddingLeft: '12px', borderLeft: '2px solid rgba(55,85,52,0.3)' }}>
-                              <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#375534', marginBottom: '4px' }}>Options:</div>
-                              <ul style={{ margin: 0, paddingLeft: '16px', display: 'grid', gap: '4px' }}>
-                                {options.map((opt: any, optIdx: number) => {
-                                  if (!opt) return null;
-                                  const optTitle = typeof opt === 'string' ? opt : (opt.title || opt.Title || opt.text || opt.Text || opt.name || opt.Name || '');
-                                  const isCorrect = typeof opt === 'object' ? (opt.isCorrect ?? opt.IsCorrect ?? false) : false;
-                                  const rawOptImg: string = typeof opt === 'object' ? (opt.imageUrl || opt.ImageUrl || opt.imagePath || opt.ImagePath || '') : '';
-                                  const fullOptImg = rawOptImg
-                                    ? (rawOptImg.startsWith('http') ? rawOptImg : `${backendOrigin}${rawOptImg.startsWith('/') ? '' : '/'}${rawOptImg}`)
-                                    : '';
+                            {options.length > 0 && (
+                              <div style={{ marginTop: '8px', paddingLeft: '12px', borderLeft: '2px solid rgba(55,85,52,0.3)' }}>
+                                <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#375534', marginBottom: '4px' }}>Options:</div>
+                                <ul style={{ margin: 0, paddingLeft: '16px', display: 'grid', gap: '4px' }}>
+                                  {options.map((opt: any, optIdx: number) => {
+                                    if (!opt) return null;
+                                    const optTitle = typeof opt === 'string' ? opt : (opt.title || opt.Title || opt.text || opt.Text || opt.name || opt.Name || '');
+                                    const isCorrect = typeof opt === 'object' ? (opt.isCorrect ?? opt.IsCorrect ?? false) : false;
+                                    const rawOptImg: string = typeof opt === 'object' ? (opt.imageUrl || opt.ImageUrl || opt.imagePath || opt.ImagePath || '') : '';
+                                    const fullOptImg = rawOptImg
+                                      ? (rawOptImg.startsWith('http') ? rawOptImg : `${backendOrigin}${rawOptImg.startsWith('/') ? '' : '/'}${rawOptImg}`)
+                                      : '';
 
-                                  return (
-                                    <li key={opt.id || opt.Id || optIdx} className={`esq-preview-option-item ${isCorrect ? 'is-correct' : ''}`}>
-                                      <span>{String.fromCharCode(65 + optIdx)}. {optTitle} {isCorrect && '✓ (Correct)'}</span>
-                                      {fullOptImg && (
-                                        <img
-                                          src={fullOptImg}
-                                          alt={`Option ${String.fromCharCode(65 + optIdx)}`}
-                                          className="esq-preview-option-img"
-                                        />
-                                      )}
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })
-                  ) : (
-                    <p style={{ fontStyle: 'italic', color: '#6b6252' }}>No questions added to this set yet.</p>
-                  )}
-                </ul>
-              </div>
+                                    return (
+                                      <li key={opt.id || opt.Id || optIdx} className={`esq-preview-option-item ${isCorrect ? 'is-correct' : ''}`}>
+                                        <span>{String.fromCharCode(65 + optIdx)}. {optTitle} {isCorrect && '✓ (Correct)'}</span>
+                                        {fullOptImg && (
+                                          <img
+                                            src={fullOptImg}
+                                            alt={`Option ${String.fromCharCode(65 + optIdx)}`}
+                                            className="esq-preview-option-img"
+                                          />
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })
+                    ) : (
+                      <p style={{ fontStyle: 'italic', color: '#6b6252' }}>No questions added to this set yet.</p>
+                    )}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </div>
