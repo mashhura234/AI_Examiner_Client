@@ -223,11 +223,11 @@ export const ESQ_Manage: React.FC = () => {
 
   // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
   const handleDeleteExam = async (examId: number) => {
-    if (!window.confirm('Are you sure you want to delete this archived exam?')) return;
+    if (!window.confirm('Are you sure you want to delete this exam?')) return;
     try {
       setError(null);
       await examServices.deleteExam(examId);
-      setMessage('Archived exam deleted successfully.');
+      setMessage('Exam deleted successfully.');
       fetchExams();
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.response?.data || 'Failed to delete exam.');
@@ -235,14 +235,47 @@ export const ESQ_Manage: React.FC = () => {
   };
 
   const handleArchiveExam = async (examId: number) => {
-    if (!window.confirm('Are you sure you want to archive this exam?')) return;
+    const targetExam = safeExams.find(ex => Number(ex.id) === Number(examId));
+    const isArchived =
+      targetExam?.status === 2 || (targetExam as any)?.status === 'Archived';
+
+    const confirmMsg = isArchived
+      ? 'Are you sure you want to set this exam back to Active?'
+      : 'Are you sure you want to archive this exam?';
+
+    if (!window.confirm(confirmMsg)) return;
+
     try {
       setError(null);
-      const res = await (examServices as any).archiveExam(examId);
-      setMessage(res?.message || 'Exam archived successfully.');
-      fetchExams();
+
+      if (isArchived && targetExam) {
+        const payload = {
+          ...targetExam,
+          name: targetExam.name || (targetExam as any).title || '',
+          description: targetExam.description || '',
+          startDate: targetExam.startDate || '',
+          endDate: targetExam.endDate || '',
+          resultPublishDate: targetExam.resultPublishDate ?? null,
+          allowGrading: targetExam.allowGrading ?? true,
+          maxMarks: targetExam.maxMarks ?? 100,
+          minimumMarksRequired: targetExam.minimumMarksRequired ?? 40,
+          status: 1,
+        };
+
+        const res = await examServices.updateExam(examId, payload as any);
+        setMessage(res?.message || 'Exam activated successfully.');
+      } else {
+        const res = await (examServices as any).archiveExam(examId);
+        setMessage(res?.message || 'Exam archived successfully.');
+      }
+
+      await fetchExams();
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.response?.data || 'Failed to archive exam.');
+      setError(
+        err?.response?.data?.message ||
+        err?.response?.data ||
+        (isArchived ? 'Failed to activate exam.' : 'Failed to archive exam.')
+      );
     }
   };
 
@@ -283,7 +316,7 @@ export const ESQ_Manage: React.FC = () => {
           if (Array.isArray(syls)) {
             syllabusSum += syls.length;
           }
-        } catch {}
+        } catch { }
 
         try {
           const setsData = await questionServices.getSetsByExam(ex.id);
@@ -295,7 +328,7 @@ export const ESQ_Manage: React.FC = () => {
               }
             }
           }
-        } catch {}
+        } catch { }
       }
 
       if (isMounted) {
@@ -425,7 +458,7 @@ export const ESQ_Manage: React.FC = () => {
 
       setMessage(
         res?.message ||
-          (isExcluded ? 'Syllabus topic activated successfully.' : 'Syllabus topic excluded successfully.')
+        (isExcluded ? 'Syllabus topic activated successfully.' : 'Syllabus topic excluded successfully.')
       );
 
       if (selectedExamForSyllabus) {
@@ -435,8 +468,8 @@ export const ESQ_Manage: React.FC = () => {
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
-          err?.response?.data ||
-          (isExcluded ? 'Failed to activate syllabus topic.' : 'Failed to exclude syllabus topic.')
+        err?.response?.data ||
+        (isExcluded ? 'Failed to activate syllabus topic.' : 'Failed to exclude syllabus topic.')
       );
     }
   };
@@ -733,12 +766,12 @@ export const ESQ_Manage: React.FC = () => {
         ? rawType === 'TrueFalse'
           ? 2
           : rawType === 'Descriptive'
-          ? 3
-          : rawType === 'ShortAnswer'
-          ? 4
-          : rawType === 'CodeOrFile'
-          ? 5
-          : 1
+            ? 3
+            : rawType === 'ShortAnswer'
+              ? 4
+              : rawType === 'CodeOrFile'
+                ? 5
+                : 1
         : Number(rawType) || 1;
 
     if (target.setId || target.SetId) {
@@ -1045,8 +1078,6 @@ export const ESQ_Manage: React.FC = () => {
                     const syllabusTitle = examSyllabiMap[ex.id] || (ex as any).syllabusName || 'No Syllabus Assigned';
 
                     const isArchived = ex.status === 2 || (ex as any).status === 'Archived';
-                    const statusLabel = isArchived ? 'Archived' : 'Active';
-                    const statusBadgeClass = isArchived ? 'archived' : 'active';
 
                     return (
                       <tr key={ex.id}>
@@ -1060,36 +1091,121 @@ export const ESQ_Manage: React.FC = () => {
                         <td style={{ whiteSpace: 'nowrap' }}>{durationDisplay}</td>
                         <td>{totalMarks}</td>
                         <td style={{ textAlign: 'center' }}>{totalQuestions}</td>
-                        <td>
-                          <span className={`exam-status-badge ${statusBadgeClass}`}>{statusLabel}</span>
-                        </td>
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <td style={{ whiteSpace: 'nowrap' }}>
                           {!isArchived ? (
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                              <button
-                                onClick={() => handleEditExam(ex)}
-                                title="Edit Active Exam"
-                                style={{ background: '#375534', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                onClick={() => handleArchiveExam(ex.id)}
-                                title="Archive Exam"
-                                style={{ background: '#d97706', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
-                              >
-                                Archive
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleArchiveExam(ex.id)}
+                              title="Click to Archive Exam"
+                              style={{
+                                background: '#2f855a',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              Active
+                            </button>
                           ) : (
                             <button
-                              onClick={() => handleDeleteExam(ex.id)}
-                              title="Delete Archived Exam"
-                              style={{ background: '#dc3545', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                              type="button"
+                              onClick={() => handleArchiveExam(ex.id)}
+                              title="Exam is Archived"
+                              style={{
+                                background: '#d97706',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                              }}
                             >
-                              Delete
+                              Archive
                             </button>
                           )}
+                        </td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleEditExam(ex)}
+                              title="Edit Exam"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                background: '#375534',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M12 20h9" />
+                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                              </svg>
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteExam(ex.id)}
+                              title="Delete Exam"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                background: '#dc3545',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6" />
+                                <path d="M14 11v6" />
+                                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                              </svg>
+                              <span>Delete</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1486,7 +1602,7 @@ export const ESQ_Manage: React.FC = () => {
                 {safeGradesList.map((g, idx) => (
                   <li key={idx} className="manage-item">
                     <div>
-                      <h4>{g.name} (CGPA: {g.cgpa}) {g.examId ? <span style={{fontSize: '0.75rem', color: '#0d6efd'}}>[Custom Rubric]</span> : <span style={{fontSize: '0.75rem', color: '#6c757d'}}>[Standard Rubric Fallback]</span>}</h4>
+                      <h4>{g.name} (CGPA: {g.cgpa}) {g.examId ? <span style={{ fontSize: '0.75rem', color: '#0d6efd' }}>[Custom Rubric]</span> : <span style={{ fontSize: '0.75rem', color: '#6c757d' }}>[Standard Rubric Fallback]</span>}</h4>
                       <p>{g.min}% - {g.max}% [{g.isPassGrade ? 'PASS' : 'FAIL'}]</p>
                     </div>
                   </li>
