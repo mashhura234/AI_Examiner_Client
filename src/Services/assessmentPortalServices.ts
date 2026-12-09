@@ -13,14 +13,8 @@ import type {
 export const assessmentPortalServices = {
   // User Filtering & Search (utilizing UserFilter & UserDto)
   getUsers: async (filter: UserFilter): Promise<UserDto[]> => {
-    const response = await api.get<UserDto[]>("/Users", {
-      params: {
-        search: filter.search,
-        pageNumber: filter.pageNumber,
-        pageSize: filter.pageSize,
-      },
-    });
-    return response.data;
+    const response = await api.post<{ users: UserDto[]; totalCount: number }>("/Users/search", filter);
+    return response.data.users ?? [];
   },
 
   // Participant Endpoints

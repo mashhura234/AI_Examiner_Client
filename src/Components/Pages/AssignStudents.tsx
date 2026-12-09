@@ -183,7 +183,7 @@ export const AssignStudents: React.FC = () => {
                 type="text" 
                 value={userFilter.search || ''} 
                 onChange={e => setUserFilter({ ...userFilter, search: e.target.value, pageNumber: 1 })} 
-                placeholder="Search students by name or ID..." 
+                placeholder="Search students by name or username..." 
                 className="ap-search-input"
               />
             </div>
