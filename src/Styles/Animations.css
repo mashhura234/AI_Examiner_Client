@@ -141,6 +141,113 @@
 .dashboard-card:nth-child(6) { animation-delay: 0.40s; }
 
 /* ---------------------------------------------------------------
+   Glassmorphism Toast Pop-ups
+   --------------------------------------------------------------- */
+.ai-toast-container {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: min(90vw, 440px);
+  pointer-events: none;
+}
+
+.ai-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 280px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(55, 85, 52, 0.2);
+}
+
+.ai-toast__content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-toast__close {
+  background: transparent;
+  border: none;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ai-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.ai-confirm-modal {
+  width: min(92vw, 400px);
+  padding: 22px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+}
+
+.ai-confirm-title {
+  margin: 0 0 8px;
+  color: #375534;
+}
+
+.ai-confirm-message {
+  margin: 0 0 18px;
+  color: #2b2a28;
+  line-height: 1.45;
+}
+
+.ai-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ai-confirm-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ai-confirm-btn--cancel {
+  background: #e5e7eb;
+  color: #1f2937;
+}
+
+.ai-confirm-btn--primary {
+  background: #375534;
+  color: #ffffff;
+}
+
+.ai-confirm-btn--danger {
+  background: #dc3545;
+  color: #ffffff;
+}
+
+/* ---------------------------------------------------------------
    Accessibility: people who ask their OS for less motion get none
    --------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {

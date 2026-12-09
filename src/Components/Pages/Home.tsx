@@ -12,9 +12,12 @@ import '../../Styles/Home.css';
 const API_BASE_URL = "https://localhost:7240";
 
 interface AssessmentStats {
-  completed: number;
   invited: number;
+  accepted: number;
+  inProgress: number;
+  completed: number;
   declined: number;
+  absent: number;
 }
 
 export const Home: React.FC = () => {
@@ -32,9 +35,12 @@ export const Home: React.FC = () => {
   const [draftsCount, setDraftsCount] = useState<number>(12);
   const [syllabusList, setSyllabusList] = useState<any[]>([]);
   const [assessmentStats, setAssessmentStats] = useState<AssessmentStats>({
-    completed: 0,
     invited: 0,
+    accepted: 0,
+    inProgress: 0,
+    completed: 0,
     declined: 0,
+    absent: 0,
   });
 
   useEffect(() => {
@@ -126,37 +132,69 @@ export const Home: React.FC = () => {
         }
 
         try {
-          const myExams = await assessmentPortalServices.getMyExams();
-          if (Array.isArray(myExams)) {
-            let completed = 0;
-            let invited = 0;
-            let declined = 0;
+          const myExamsResponse: any = await assessmentPortalServices.getMyExams();
+          const myExamsList = Array.isArray(myExamsResponse)
+            ? myExamsResponse
+            : Array.isArray(myExamsResponse?.items)
+            ? myExamsResponse.items
+            : Array.isArray(myExamsResponse?.data)
+            ? myExamsResponse.data
+            : [];
 
-            for (const item of myExams) {
-              const statusRaw = (item as any).participantStatus ?? (item as any).status;
-              const resultRaw = (item as any).resultStatus;
-              const statusText = String((item as any).statusName || statusRaw || '').toLowerCase();
-              const resultText = String((item as any).resultStatusName || resultRaw || '').toLowerCase();
+          const nextStats: AssessmentStats = {
+            invited: 0,
+            accepted: 0,
+            inProgress: 0,
+            completed: 0,
+            declined: 0,
+            absent: 0,
+          };
 
-              if (statusRaw === 3 || statusText.includes('suspend') || statusText.includes('declin')) {
-                declined += 1;
-              } else if (
-                statusRaw === 4 ||
-                statusText.includes('attend') ||
-                statusText.includes('complet') ||
-                resultText.includes('publish') ||
-                resultText.includes('complet')
-              ) {
-                completed += 1;
-              } else if (statusRaw === 1 || statusText.includes('invit')) {
-                invited += 1;
-              }
+          const now = Date.now();
+
+          for (const item of myExamsList) {
+            const examObj = item?.exam || item || {};
+            const rawStatus =
+              item?.participantStatus ??
+              item?.ParticipantStatus ??
+              item?.status ??
+              item?.Status;
+            const numericStatus = Number(rawStatus);
+            const statusText = String(
+              item?.statusName ?? item?.StatusName ?? rawStatus ?? ''
+            ).toLowerCase();
+
+            const endRaw = examObj?.endDate || item?.endDate || item?.EndDate;
+            const endTime = endRaw ? new Date(endRaw).getTime() : NaN;
+            const isExpired = !Number.isNaN(endTime) && endTime < now;
+
+            const isCompleted = numericStatus === 4 || statusText.includes('complet');
+            const isInProgress = numericStatus === 3 || statusText.includes('attend') || statusText.includes('progress');
+            const isDeclined = numericStatus === 5 || statusText.includes('suspend') || statusText.includes('declin');
+            const isAbsent =
+              numericStatus === 6 ||
+              statusText.includes('absent') ||
+              (isExpired && !isCompleted && !isInProgress && !isDeclined);
+            const isAccepted = numericStatus === 2 || statusText.includes('accept');
+
+            if (isCompleted) {
+              nextStats.completed += 1;
+            } else if (isInProgress) {
+              nextStats.inProgress += 1;
+            } else if (isDeclined) {
+              nextStats.declined += 1;
+            } else if (isAbsent) {
+              nextStats.absent += 1;
+            } else if (isAccepted) {
+              nextStats.accepted += 1;
+            } else if (numericStatus === 1 || statusText.includes('invit')) {
+              nextStats.invited += 1;
             }
-
-            setAssessmentStats({ completed, invited, declined });
           }
-        } catch {
-          // Keep default 0s if endpoint returns empty or isn't applicable
+
+          setAssessmentStats(nextStats);
+        } catch (err) {
+          console.warn('Failed to load assessment stats for dashboard:', err);
         }
       } catch (err) {
         console.error('Failed to fetch dashboard analytics stats', err);
@@ -301,17 +339,29 @@ export const Home: React.FC = () => {
           </div>
 
           <div className="home-assessment-grid">
-            <div className="home-assessment-tile is-completed">
-              <span className="home-assessment-num">{assessmentStats.completed}</span>
-              <span className="home-assessment-label">Completed</span>
-            </div>
             <div className="home-assessment-tile is-invited">
               <span className="home-assessment-num">{assessmentStats.invited}</span>
               <span className="home-assessment-label">Invited</span>
             </div>
+            <div className="home-assessment-tile is-accepted">
+              <span className="home-assessment-num">{assessmentStats.accepted}</span>
+              <span className="home-assessment-label">Accepted</span>
+            </div>
+            <div className="home-assessment-tile is-progress">
+              <span className="home-assessment-num">{assessmentStats.inProgress}</span>
+              <span className="home-assessment-label">In Progress</span>
+            </div>
+            <div className="home-assessment-tile is-completed">
+              <span className="home-assessment-num">{assessmentStats.completed}</span>
+              <span className="home-assessment-label">Completed</span>
+            </div>
             <div className="home-assessment-tile is-declined">
               <span className="home-assessment-num">{assessmentStats.declined}</span>
               <span className="home-assessment-label">Declined</span>
+            </div>
+            <div className="home-assessment-tile is-absent">
+              <span className="home-assessment-num">{assessmentStats.absent}</span>
+              <span className="home-assessment-label">Absent</span>
             </div>
           </div>
 

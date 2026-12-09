@@ -5,6 +5,7 @@ import { examServices } from '../../Services/examServices';
 import { syllabusServices } from '../../Services/syllabusServices';
 import { gradeServices } from '../../Services/gradeServices';
 import { questionServices } from '../../Services/questionServices';
+import { useToast } from './GlassToast';
 
 import type { Exam, CreateExamRequest } from '../../Models/examModel';
 import type { Syllabus, CreateSyllabusRequest, UpdateSyllabusRequest } from '../../Models/syllabusModel';
@@ -40,6 +41,7 @@ const emptySyllabusForm = (examId: number | string = 0): CreateSyllabusRequest =
 // **COMPONENT: ESQ_MANAGE MAIN CONTAINER**
 export const ESQ_Manage: React.FC = () => {
   const location = useLocation();
+  const toast = useToast();
   const aiGeneratorCardRef = useRef<HTMLDivElement | null>(null);
   const questionsListCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -51,8 +53,6 @@ export const ESQ_Manage: React.FC = () => {
   const [editingExamId, setEditingExamId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState<boolean>(false);
   const [editingSyllabusId, setEditingSyllabusId] = useState<number | null>(null);
@@ -162,7 +162,6 @@ export const ESQ_Manage: React.FC = () => {
   const fetchExams = async () => {
     try {
       setLoading(true);
-      setError(null);
       const data = await examServices.getMyExams();
       const examArray = Array.isArray(data) ? data : [];
       setExams(examArray);
@@ -206,7 +205,8 @@ export const ESQ_Manage: React.FC = () => {
         setExamParticipantsMap(participantsTempMap);
       }
     } catch (err: any) {
-      setError(err?.response?.data || 'Failed to load exams.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to load exams.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
       setExams([]);
     } finally {
       setLoading(false);
@@ -223,14 +223,21 @@ export const ESQ_Manage: React.FC = () => {
 
   // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
   const handleDeleteExam = async (examId: number) => {
-    if (!window.confirm('Are you sure you want to delete this exam?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Delete Exam',
+      message: 'Are you sure you want to delete this exam?',
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
     try {
-      setError(null);
       await examServices.deleteExam(examId);
-      setMessage('Exam deleted successfully.');
+      toast.success('Exam deleted successfully.');
       fetchExams();
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.response?.data || 'Failed to delete exam.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to delete exam.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
@@ -239,15 +246,17 @@ export const ESQ_Manage: React.FC = () => {
     const isArchived =
       targetExam?.status === 2 || (targetExam as any)?.status === 'Archived';
 
-    const confirmMsg = isArchived
-      ? 'Are you sure you want to set this exam back to Active?'
-      : 'Are you sure you want to archive this exam?';
-
-    if (!window.confirm(confirmMsg)) return;
+    const confirmed = await toast.confirm({
+      title: isArchived ? 'Activate Exam' : 'Archive Exam',
+      message: isArchived
+        ? 'Are you sure you want to set this exam back to Active?'
+        : 'Are you sure you want to archive this exam?',
+      confirmText: isArchived ? 'Set Active' : 'Archive',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
 
     try {
-      setError(null);
-
       if (isArchived && targetExam) {
         const payload = {
           ...targetExam,
@@ -263,19 +272,19 @@ export const ESQ_Manage: React.FC = () => {
         };
 
         const res = await examServices.updateExam(examId, payload as any);
-        setMessage(res?.message || 'Exam activated successfully.');
+        toast.success(res?.message || 'Exam activated successfully.');
       } else {
         const res = await (examServices as any).archiveExam(examId);
-        setMessage(res?.message || 'Exam archived successfully.');
+        toast.info(res?.message || 'Exam archived successfully.');
       }
 
       await fetchExams();
     } catch (err: any) {
-      setError(
+      const msg =
         err?.response?.data?.message ||
         err?.response?.data ||
-        (isArchived ? 'Failed to activate exam.' : 'Failed to archive exam.')
-      );
+        (isArchived ? 'Failed to activate exam.' : 'Failed to archive exam.');
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
@@ -419,10 +428,12 @@ export const ESQ_Manage: React.FC = () => {
       ? Number(syllabusForm.examId || selectedExamForSyllabus)
       : Number(selectedExamForSyllabus);
 
-    if (!targetExamId) return alert('Select an exam first');
+    if (!targetExamId) {
+      toast.warning('Please select an exam first.');
+      return;
+    }
 
     try {
-      setError(null);
       if (editingSyllabusId) {
         const payload: UpdateSyllabusRequest = {
           ...syllabusForm,
@@ -430,57 +441,67 @@ export const ESQ_Manage: React.FC = () => {
           status: syllabusForm.status ?? 1,
         };
         const res = await syllabusServices.updateSyllabus(editingSyllabusId, payload);
-        setMessage(res?.message || 'Syllabus topic updated successfully.');
+        toast.success(res?.message || 'Syllabus topic updated successfully.');
       } else {
         const payload: CreateSyllabusRequest = {
           ...syllabusForm,
           examId: targetExamId,
         };
         const res = await syllabusServices.addSyllabus(payload);
-        setMessage(res?.message || 'Syllabus topic created.');
+        toast.success(res?.message || 'Syllabus topic created.');
       }
 
       closeSyllabusModal();
       await refreshSyllabusForExam(targetExamId);
       fetchExams();
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.response?.data || 'Failed to save syllabus.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to save syllabus.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
   const handleToggleSyllabusStatus = async (topic: Syllabus) => {
     const isExcluded = topic.status === 2;
     try {
-      setError(null);
       const res = isExcluded
         ? await syllabusServices.activateSyllabus(topic.id)
         : await syllabusServices.excludeSyllabus(topic.id);
 
-      setMessage(
+      const feedbackMsg =
         res?.message ||
-        (isExcluded ? 'Syllabus topic activated successfully.' : 'Syllabus topic excluded successfully.')
-      );
+        (isExcluded ? 'Syllabus topic activated successfully.' : 'Syllabus topic excluded successfully.');
+
+      if (isExcluded) {
+        toast.success(feedbackMsg);
+      } else {
+        toast.info(feedbackMsg);
+      }
 
       if (selectedExamForSyllabus) {
         await refreshSyllabusForExam(Number(selectedExamForSyllabus));
       }
       fetchExams();
     } catch (err: any) {
-      setError(
+      const msg =
         err?.response?.data?.message ||
         err?.response?.data ||
-        (isExcluded ? 'Failed to activate syllabus topic.' : 'Failed to exclude syllabus topic.')
-      );
+        (isExcluded ? 'Failed to activate syllabus topic.' : 'Failed to exclude syllabus topic.');
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
   const handleDeleteSyllabus = async (syllabusId: number) => {
-    if (!window.confirm('Are you sure you want to delete this syllabus topic?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Delete Syllabus Topic',
+      message: 'Are you sure you want to delete this syllabus topic?',
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
-      setError(null);
       const res = await syllabusServices.deleteSyllabus(syllabusId);
-      setMessage(res?.message || 'Syllabus topic deleted successfully.');
+      toast.success(res?.message || 'Syllabus topic deleted successfully.');
 
       if (editingSyllabusId === syllabusId) {
         closeSyllabusModal();
@@ -492,7 +513,8 @@ export const ESQ_Manage: React.FC = () => {
 
       fetchExams();
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.response?.data || 'Failed to delete syllabus topic.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to delete syllabus topic.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
@@ -513,10 +535,12 @@ export const ESQ_Manage: React.FC = () => {
   // **CREATE OR UPDATE EXAM GRADE BOUNDARIES HANDLER**
   const handleCreateGrade = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedExamForGrades) return alert('Select an exam first');
+    if (!selectedExamForGrades) {
+      toast.warning('Please select an exam first.');
+      return;
+    }
 
     try {
-      setError(null);
       const safeGrades = Array.isArray(gradesList) ? gradesList : [];
       const updatedGradesPayload: SetGradesRequest[] = [
         ...safeGrades.map(g => ({
@@ -538,12 +562,13 @@ export const ESQ_Manage: React.FC = () => {
       ];
 
       const res = await gradeServices.setExamGrades(Number(selectedExamForGrades), updatedGradesPayload);
-      setMessage(res.message || 'Custom exam grades configured successfully.');
+      toast.success(res.message || 'Custom exam grades configured successfully.');
       setGradeForm({ name: 'A', min: 80, max: 100, cgpa: 4.0, isPassGrade: true });
       const updated = await gradeServices.getGradesByExamId(Number(selectedExamForGrades));
       setGradesList(Array.isArray(updated) ? updated : []);
     } catch (err: any) {
-      setError(err?.response?.data || 'Failed to configure grade boundaries.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to configure grade boundaries.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
@@ -588,7 +613,6 @@ export const ESQ_Manage: React.FC = () => {
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      setError(null);
       const payload = {
         ...examForm,
         startDate: examForm.startDate ? `${examForm.startDate}:00` : '',
@@ -598,10 +622,10 @@ export const ESQ_Manage: React.FC = () => {
 
       if (editingExamId) {
         const res = await examServices.updateExam(editingExamId, payload);
-        setMessage(res?.message || 'Exam updated successfully.');
+        toast.success(res?.message || 'Exam updated successfully.');
       } else {
         const res = await examServices.createExam(payload);
-        setMessage(res?.message || 'Exam saved successfully.');
+        toast.success(res?.message || 'Exam saved successfully.');
       }
 
       setEditingExamId(null);
@@ -621,7 +645,7 @@ export const ESQ_Manage: React.FC = () => {
     } catch (err: any) {
       console.error("Error saving exam:", err);
       const errorMsg = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to save exam.';
-      setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+      toast.error(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
     }
   };
 
@@ -631,9 +655,8 @@ export const ESQ_Manage: React.FC = () => {
     if (!selectedExamForQuestions || !newSetName) return;
 
     try {
-      setError(null);
       const res = await questionServices.createSet({ examId: Number(selectedExamForQuestions), name: newSetName, status: 1 });
-      setMessage(res.message || 'Question set created.');
+      toast.success(res.message || 'Question set created.');
       setNewSetName('');
       const data = await questionServices.getSetsByExam(Number(selectedExamForQuestions));
       const setsArray = Array.isArray(data) ? data : [];
@@ -643,7 +666,8 @@ export const ESQ_Manage: React.FC = () => {
         setSelectedSetId(newlyCreated.id);
       }
     } catch (err: any) {
-      setError(err?.response?.data || 'Failed to create question set.');
+      const msg = err?.response?.data?.message || err?.response?.data || 'Failed to create question set.';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
   };
 
@@ -651,17 +675,16 @@ export const ESQ_Manage: React.FC = () => {
   const handleAiGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamForQuestions || !selectedSetId) {
-      alert('Please select an Exam and a Question Set first.');
+      toast.warning('Please select an Exam and a Question Set first.');
       return;
     }
     if (!aiPrompt.trim()) {
-      alert('Please enter generation rules or prompt.');
+      toast.warning('Please enter generation rules or prompt.');
       return;
     }
 
     try {
       setAiLoading(true);
-      setError(null);
 
       const promptStr = `Generate questions for examId:${selectedExamForQuestions} and setId:${selectedSetId}, rules: ${aiPrompt}`;
 
@@ -672,7 +695,7 @@ export const ESQ_Manage: React.FC = () => {
       );
 
       if (response.data && response.data.success) {
-        setMessage('✨ AI questions generated and saved to database successfully!');
+        toast.success('AI questions generated and saved to database successfully!');
         setAiPrompt('');
         setIsAiSuccessModalOpen(true);
 
@@ -680,10 +703,11 @@ export const ESQ_Manage: React.FC = () => {
         setQuestionsList(Array.isArray(data) ? data : []);
         fetchExams();
       } else {
-        setError('AI generation completed with warnings.');
+        toast.warning('AI generation completed with warnings.');
       }
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Failed to generate AI questions (Timeout or Connection Error).');
+      const msg = err?.response?.data?.message || err?.message || 'Failed to generate AI questions (Timeout or Connection Error).';
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setAiLoading(false);
     }
@@ -735,12 +759,10 @@ export const ESQ_Manage: React.FC = () => {
     const id = target.id ?? target.Id ?? questionItem?.id ?? questionItem?.Id;
 
     if (!id) {
-      setError('Unable to determine question ID for editing.');
+      toast.error('Unable to determine question ID for editing.');
       return;
     }
 
-    setError(null);
-    setMessage(null);
     setQuestionAuthoringMode(prev => (prev === 'ai' ? 'manual' : prev));
     setEditingQuestionId(Number(id));
 
@@ -795,10 +817,12 @@ export const ESQ_Manage: React.FC = () => {
   // **CREATE OR UPDATE QUESTION FORM-DATA HANDLER**
   const handleCreateQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSetId) return alert('Select a question set first.');
+    if (!selectedSetId) {
+      toast.warning('Please select a question set first.');
+      return;
+    }
 
     try {
-      setError(null);
       const formData = new FormData();
       formData.append('SetId', String(selectedSetId));
       formData.append('Title', questionTitle);
@@ -831,7 +855,7 @@ export const ESQ_Manage: React.FC = () => {
         res?.data?.message ||
         res?.message ||
         (editingQuestionId ? 'Question updated successfully.' : 'Question created successfully.');
-      setMessage(successMessage);
+      toast.success(successMessage);
 
       resetQuestionAuthoringForm();
 
@@ -841,7 +865,7 @@ export const ESQ_Manage: React.FC = () => {
     } catch (err: any) {
       console.error('Error saving question:', err);
       const errorMsg = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to save question.';
-      setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+      toast.error(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
     }
   };
 
@@ -853,15 +877,21 @@ export const ESQ_Manage: React.FC = () => {
 
   const handleDeleteQuestion = async (questionId: number) => {
     if (!questionId) {
-      setError('Unable to determine question ID for deletion.');
+      toast.error('Unable to determine question ID for deletion.');
       return;
     }
-    if (!window.confirm('Are you sure you want to delete this question?')) return;
+
+    const confirmed = await toast.confirm({
+      title: 'Delete Question',
+      message: 'Are you sure you want to delete this question?',
+      confirmText: 'Delete',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
 
     try {
-      setError(null);
       const res = await questionServices.deleteQuestion(questionId);
-      setMessage(res?.message || 'Question deleted successfully.');
+      toast.success(res?.message || 'Question deleted successfully.');
       setLockedQuestionIds(prev => prev.filter(id => id !== questionId));
       if (editingQuestionId === questionId) {
         resetQuestionAuthoringForm();
@@ -883,9 +913,9 @@ export const ESQ_Manage: React.FC = () => {
 
       if (isAnsweredOrReferencedError(errorMsg)) {
         setLockedQuestionIds(prev => (prev.includes(questionId) ? prev : [...prev, questionId]));
-        setError('Cannot delete this question because participants have already answered or it is assigned.');
+        toast.warning('Cannot delete this question because participants have already answered or it is assigned.');
       } else {
-        setError(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+        toast.error(typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
       }
     }
   };
@@ -931,11 +961,8 @@ export const ESQ_Manage: React.FC = () => {
 
   return (
     <div className="manage-page">
-      {/* **PAGE HEADER & STATUS ALERTS** */}
+      {/* **PAGE HEADER** */}
       <h2>Exam & Syllabus Management</h2>
-
-      {message && <p className="manage-success">{message}</p>}
-      {error && <p className="manage-error">{error}</p>}
 
       {/* **AI GENERATION SUCCESS POP-UP MODAL** */}
       {isAiSuccessModalOpen && (

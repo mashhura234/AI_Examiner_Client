@@ -4,11 +4,13 @@ import { CommonService } from "../../Services/commonServices";
 import { AuthService } from "../../Services/authServices";
 import { useNavigate, Link } from "react-router-dom";
 import { AuthContext } from "../Contexts/auth/authContext";
+import { useToast } from "./GlassToast";
 import '../../Styles/Login.css';
 
 export const Login: React.FC = () => {
   const { state, dispatch } = useContext(AuthContext);
   const navigate = useNavigate();
+  const toast = useToast();
   const [loading, setLoading] = useState(false);
   const [refreshAuth, setRefreshAuth] = useState<boolean>(true);
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -31,7 +33,7 @@ export const Login: React.FC = () => {
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (CommonService.IsEmptyValueInForm(form, [])) {
-      alert("Please Provide Valid Username and Password!");
+      toast.warning("Please provide a valid username and password.");
       return;
     }
     setLoading(true);
@@ -49,10 +51,11 @@ export const Login: React.FC = () => {
           type: "LoginSuccess",
           data: { accessToken: data.accessToken, username: data.username || form.userName, role: data.role || "Citizen" }
         });
+        toast.success(`Welcome back, ${data.username || form.userName}!`, 2500);
         navigate("/");
       })
       .catch((error: any) => {
-        alert(error.response?.status === 401 ? "Invalid credentials" : "Login failed");
+        toast.error(error.response?.status === 401 ? "Invalid credentials." : "Login failed.");
       })
       .finally(() => setLoading(false));
   };

@@ -2,14 +2,25 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import { AuthService } from '../../Services/authServices';
+import { useToast } from './GlassToast';
 import type { ExamPaperResponse, SavedAnswerResponseDto, SaveAnswerDto } from '../../Models/assessmentPortalModel';
 import '../../Styles/ExamHall.css';
 
 const DEFAULT_DURATION_SECONDS = 5400; // Fallback: 1.5 hours in seconds
 
+const resolveMediaUrl = (url?: string | null): string | null => {
+  if (!url || !url.trim()) return null;
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+    return url;
+  }
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || 'https://localhost:7240').replace(/\/+$/, '');
+  return `${baseUrl}/${url.replace(/^\/+/, '')}`;
+};
+
 export const ExamHall: React.FC = () => {
   const { participantId } = useParams<{ participantId: string }>();
   const navigate = useNavigate();
+  const toast = useToast();
 
   const [examPaper, setExamPaper] = useState<ExamPaperResponse | null>(null);
   const [examTitle, setExamTitle] = useState<string>('');
@@ -17,7 +28,7 @@ export const ExamHall: React.FC = () => {
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [answersMap, setAnswersMap] = useState<{ [questionId: number]: { optionId?: number | null; description?: string } }>({});
   const [savedStatusMap, setSavedStatusMap] = useState<{ [questionId: number]: boolean }>({});
-  
+
   const [candidateName, setCandidateName] = useState<string>('Student');
   const [timeRemaining, setTimeRemaining] = useState<number>(DEFAULT_DURATION_SECONDS);
   const [loading, setLoading] = useState<boolean>(true);
@@ -85,7 +96,7 @@ export const ExamHall: React.FC = () => {
         const existingAnswers = await assessmentPortalServices.getMyAnswers(pId);
         const map: { [qId: number]: { optionId?: number | null; description?: string } } = {};
         const statusMap: { [qId: number]: boolean } = {};
-        
+
         existingAnswers.forEach((ans: SavedAnswerResponseDto) => {
           map[ans.questionId] = { optionId: ans.optionId, description: ans.description || '' };
           statusMap[ans.questionId] = true;
@@ -132,6 +143,7 @@ export const ExamHall: React.FC = () => {
     : '';
 
   const currentQuestion = examPaper?.questions[currentIndex];
+  const currentQuestionImageUrl = resolveMediaUrl(currentQuestion?.imageUrl);
 
   const handleAnswerChange = (questionId: number, optionId?: number | null, description?: string) => {
     setAnswersMap(prev => ({
@@ -157,8 +169,10 @@ export const ExamHall: React.FC = () => {
     try {
       await assessmentPortalServices.saveAnswer(payload);
       setSavedStatusMap(prev => ({ ...prev, [questionId]: true }));
+      toast.success('Answer progress saved.', 2200);
     } catch (err: any) {
-      alert(err?.response?.data || 'Failed to save progress.');
+      const errMsg = err?.response?.data?.message || err?.response?.data || 'Failed to save progress.';
+      toast.error(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
     }
   };
 
@@ -166,9 +180,8 @@ export const ExamHall: React.FC = () => {
     if (!participantId) return;
     try {
       const pId = Number(participantId);
-      
-      // Auto-save all current answers before submitting on timeout
-      const savePromises = Object.entries(answersMap).map(([qId, ans]) => 
+
+      const savePromises = Object.entries(answersMap).map(([qId, ans]) =>
         assessmentPortalServices.saveAnswer({
           participantId: pId,
           questionId: Number(qId),
@@ -179,7 +192,7 @@ export const ExamHall: React.FC = () => {
       await Promise.all(savePromises);
 
       await assessmentPortalServices.submitExam(pId);
-      alert('Exam time expired. Your exam has been automatically submitted.');
+      toast.warning('Exam time expired. Your exam has been automatically submitted.');
       navigate('/exam-assessment');
     } catch (err) {
       navigate('/exam-assessment');
@@ -188,14 +201,19 @@ export const ExamHall: React.FC = () => {
 
   const handleSubmitExam = async () => {
     if (!participantId) return;
-    if (!window.confirm('Are you sure you want to submit your exam? No further changes will be allowed.')) return;
+    const confirmed = await toast.confirm({
+      title: 'Submit Exam',
+      message: 'Are you sure you want to submit your exam? No further changes will be allowed.',
+      confirmText: 'Submit Exam',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
 
     try {
       setIsSubmitting(true);
       const pId = Number(participantId);
 
-      // --- AUTO-SAVE ALL UNSAVED ANSWERS BEFORE SUBMITTING ---
-      const savePromises = Object.entries(answersMap).map(([qId, ans]) => 
+      const savePromises = Object.entries(answersMap).map(([qId, ans]) =>
         assessmentPortalServices.saveAnswer({
           participantId: pId,
           questionId: Number(qId),
@@ -205,13 +223,13 @@ export const ExamHall: React.FC = () => {
       );
 
       await Promise.all(savePromises);
-      // -------------------------------------------------------
 
       await assessmentPortalServices.submitExam(pId);
-      alert('Exam submitted successfully!');
+      toast.success('Exam submitted successfully!');
       navigate('/exam-assessment');
     } catch (err: any) {
-      alert(err?.response?.data || 'Failed to submit exam.');
+      const errMsg = err?.response?.data?.message || err?.response?.data || 'Failed to submit exam.';
+      toast.error(typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg));
     } finally {
       setIsSubmitting(false);
     }
@@ -275,7 +293,7 @@ export const ExamHall: React.FC = () => {
 
       {/* Main Workspace Layout */}
       <div className="exam-body-grid">
-        
+
         {/* Left Sidebar: Question Navigator */}
         <aside className="exam-sidebar">
           <h4 className="sidebar-title">Questions</h4>
@@ -332,17 +350,34 @@ export const ExamHall: React.FC = () => {
               <p className="question-text">{currentQuestion.title}</p>
               {currentQuestion.description && <p className="question-subtext">{currentQuestion.description}</p>}
 
+              {currentQuestionImageUrl && (
+                <div className="question-image-box" style={{ margin: '14px 0' }}>
+                  <img
+                    src={currentQuestionImageUrl}
+                    alt={currentQuestion.title || `Question ${currentIndex + 1}`}
+                    style={{
+                      maxWidth: '100%',
+                      maxHeight: '320px',
+                      objectFit: 'contain',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(0, 0, 0, 0.08)',
+                    }}
+                  />
+                </div>
+              )}
+
               {/* Render Options if MCQ */}
               {currentQuestion.options && currentQuestion.options.length > 0 ? (
                 <div className="options-container">
                   <p className="section-subtitle">Select your answer:</p>
                   {currentQuestion.options.map((opt, optIdx) => {
                     const isSelected = answersMap[currentQuestion.id]?.optionId === opt.id;
-                    const optionLetter = String.fromCharCode(65 + optIdx); // A, B, C, D...
+                    const optionLetter = String.fromCharCode(65 + optIdx);
+                    const optImageUrl = resolveMediaUrl(opt.imageUrl);
 
                     return (
-                      <label 
-                        key={opt.id} 
+                      <label
+                        key={opt.id}
                         className={`option-label ${isSelected ? 'selected' : ''}`}
                         onClick={() => handleAnswerChange(currentQuestion.id, opt.id)}
                       >
@@ -354,6 +389,19 @@ export const ExamHall: React.FC = () => {
                         />
                         <span className="option-badge">({optionLetter})</span>
                         <span className="option-title">{opt.title}</span>
+                        {optImageUrl && (
+                          <img
+                            src={optImageUrl}
+                            alt={opt.title || `Option ${optionLetter}`}
+                            style={{
+                              maxHeight: '90px',
+                              maxWidth: '180px',
+                              objectFit: 'contain',
+                              borderRadius: '6px',
+                              marginLeft: 'auto',
+                            }}
+                          />
+                        )}
                       </label>
                     );
                   })}
@@ -390,8 +438,8 @@ export const ExamHall: React.FC = () => {
                 </button>
 
                 <div className="save-progress-indicator">
-                  <button 
-                    onClick={() => handleSaveProgress(currentQuestion.id)} 
+                  <button
+                    onClick={() => handleSaveProgress(currentQuestion.id)}
                     className="save-progress-btn"
                   >
                     Save Progress {savedStatusMap[currentQuestion.id] ? '✓' : ''}

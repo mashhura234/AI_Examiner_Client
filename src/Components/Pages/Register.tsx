@@ -3,10 +3,12 @@ import type { RegisterRequest } from "../../Models/userModel";
 import { CommonService } from "../../Services/commonServices";
 import { AuthService } from "../../Services/authServices";
 import { useNavigate, Link } from "react-router-dom";
+import { useToast } from "./GlassToast";
 import '../../Styles/Register.css';
 
 export const Register: React.FC = () => {
   const navigate = useNavigate();
+  const toast = useToast();
   const [loading, setLoading] = useState(false);
   const [profilePreview, setProfilePreview] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -32,18 +34,18 @@ export const Register: React.FC = () => {
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (CommonService.IsEmptyValueInForm(form, ["profileImage"])) {
-      alert("Please fill in all mandatory text fields!");
+      toast.warning("Please fill in all mandatory text fields.");
       return;
     }
     setLoading(true);
     try {
       const formData = CommonService.buildFormData(form);
       await AuthService.Register(formData);
-      alert("Registration successful! Please check your email to verify your account.");
+      toast.success("Registration successful! Please check your email to verify your account.");
       navigate("/login");
     } catch (error: any) {
       const message = error.response?.data?.message || error.response?.data || "Registration failed.";
-      alert(typeof message === "string" ? message : JSON.stringify(message));
+      toast.error(typeof message === "string" ? message : JSON.stringify(message));
     } finally {
       setLoading(false);
     }

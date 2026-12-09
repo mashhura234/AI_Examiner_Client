@@ -3,6 +3,7 @@ import { examServices } from '../../Services/examServices';
 import { questionServices } from '../../Services/questionServices';
 import { syllabusServices } from '../../Services/syllabusServices';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
+import { useToast } from './GlassToast';
 import type { Exam } from '../../Models/examModel';
 import type { QuestionSet } from '../../Models/questionModel';
 import type { Syllabus } from '../../Models/syllabusModel';
@@ -10,6 +11,8 @@ import type { AssignStudentsDto, UserDto, UserFilter } from '../../Models/assess
 import '../../Styles/AssignStudents.css';
 
 export const AssignStudents: React.FC = () => {
+  const toast = useToast();
+
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | ''>('');
   const [sets, setSets] = useState<QuestionSet[]>([]);
@@ -22,16 +25,13 @@ export const AssignStudents: React.FC = () => {
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>([]);
   const [userFilter, setUserFilter] = useState<UserFilter>({ search: '', pageNumber: 1, pageSize: 10 });
 
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   const fetchFacultyExams = async () => {
     try {
       const data = await examServices.getMyExams();
       setExams(data);
       if (data.length > 0) setSelectedExamId(data[0].id);
     } catch (err) {
-      setError('Failed to load exams for assignment.');
+      toast.error('Failed to load exams for assignment.');
     }
   };
 
@@ -60,7 +60,7 @@ export const AssignStudents: React.FC = () => {
         if (setsData.length > 0) setSelectedSetId(setsData[0].id);
         else setSelectedSetId('');
       } catch (err) {
-        setError('Failed to fetch question sets.');
+        toast.error('Failed to fetch question sets.');
       }
 
       try {
@@ -95,14 +95,22 @@ export const AssignStudents: React.FC = () => {
   const handleAssignStudents = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSetId) {
-      alert('Please select a question set.');
+      toast.warning('Please select a question set.');
       return;
     }
 
     if (selectedUserIds.length === 0) {
-      alert('Please select at least one student from the table.');
+      toast.warning('Please select at least one student from the table.');
       return;
     }
+
+    const confirmed = await toast.confirm({
+      title: 'Assign & Invite Students',
+      message: `Assign and send exam invitations to ${selectedUserIds.length} selected student(s)?`,
+      confirmText: 'Assign & Invite',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
 
     const dto: AssignStudentsDto = {
       setId: Number(selectedSetId),
@@ -111,12 +119,14 @@ export const AssignStudents: React.FC = () => {
     };
 
     try {
-      setError(null);
       const res = await assessmentPortalServices.assignStudents(dto);
-      setMessage(res.message);
+      const successMsg = res.message || 'Students assigned and invited successfully.';
+      toast.success(successMsg);
       setSelectedUserIds([]);
     } catch (err: any) {
-      setError(err?.response?.data || 'Failed to assign students.');
+      const rawErr = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to assign students.';
+      const errMsg = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr);
+      toast.error(errMsg);
     }
   };
 
@@ -128,9 +138,6 @@ export const AssignStudents: React.FC = () => {
   return (
     <div className="ap-page">
       <h2>Faculty: Assign Students</h2>
-
-      {message && <p className="ap-success">{message}</p>}
-      {error && <p className="ap-error">{error}</p>}
 
       <form onSubmit={handleAssignStudents}>
         {/* SECTION 1: Exam Configuration */}

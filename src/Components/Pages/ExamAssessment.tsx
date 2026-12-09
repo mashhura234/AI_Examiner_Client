@@ -3,6 +3,7 @@ import axios from '../../interceptor';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import { examServices } from '../../Services/examServices';
 import { syllabusServices } from '../../Services/syllabusServices';
+import { useToast } from './GlassToast';
 
 // Matches AI_Examiner.Models.Enums.ParticipantStatus
 const PARTICIPANT_STATUS = {
@@ -28,8 +29,6 @@ const RESULT_STATUS = {
   Suspended: 4,
 } as const;
 
-type AllowedExamCategory = 'completed' | 'attended' | 'invited' | 'declined' | 'expired';
-
 const getRecentInviteOrderValue = (item: any): number => {
   const rawId = item?.participantId ?? item?.ParticipantId ?? item?.id ?? item?.Id;
   const numericId = Number(rawId);
@@ -47,54 +46,17 @@ const getRecentInviteOrderValue = (item: any): number => {
   return 0;
 };
 
-const getExamCategory = (item: any, nowMs: number): AllowedExamCategory | null => {
-  const examObj = item?.exam || item || {};
-  const rawStatus =
-    item?.participantStatus ??
-    item?.ParticipantStatus ??
-    item?.status ??
-    examObj?.status ??
-    PARTICIPANT_STATUS.Invited;
+const resolveBackendFileUrl = (relativeOrFullUrl?: string | null): string => {
+  if (!relativeOrFullUrl) return '';
+  const trimmed = String(relativeOrFullUrl).trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('data:')) return trimmed;
 
-  const statusName = String(
-    item?.participantStatusName ??
-      item?.ParticipantStatusName ??
-      item?.statusName ??
-      item?.StatusName ??
-      ''
-  ).toLowerCase();
+  const baseUrl = axios.defaults.baseURL || '';
+  const serverOrigin = baseUrl.replace(/\/api\/?$/i, '').replace(/\/$/, '');
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 
-  const resultStatus = Number(item?.resultStatus ?? item?.ResultStatus ?? RESULT_STATUS.Inactive);
-  const isResultPublished = resultStatus === RESULT_STATUS.Published;
-
-  // Remove "In Progress" (Attended in-progress) and "Suspended"
-  if (
-    rawStatus === PARTICIPANT_STATUS.Attended ||
-    rawStatus === PARTICIPANT_STATUS.Suspended ||
-    statusName.includes('progress') ||
-    statusName.includes('attended') ||
-    statusName.includes('suspend')
-  ) {
-    return null;
-  }
-
-  if (rawStatus === PARTICIPANT_STATUS.Completed || statusName.includes('complet')) {
-    return isResultPublished ? 'completed' : 'attended';
-  }
-
-  if (statusName.includes('declin') || item?.isDeclined === true || item?.declined === true) {
-    return 'declined';
-  }
-
-  const endRaw = examObj?.endDate || item?.endDate || item?.EndDate;
-  const endDateObj = endRaw ? new Date(endRaw) : null;
-  const isExpired = Boolean(endDateObj && !Number.isNaN(endDateObj.getTime()) && endDateObj.getTime() < nowMs);
-
-  if (isExpired || statusName.includes('expir')) {
-    return 'expired';
-  }
-
-  return 'invited';
+  return `${serverOrigin}${normalizedPath}`;
 };
 
 const formatCountdown = (diffMs: number): string => {
@@ -112,10 +74,10 @@ const formatCountdown = (diffMs: number): string => {
 };
 
 export const ExamAssessment: React.FC = () => {
+  const toast = useToast();
+
   const [assignedExams, setAssignedExams] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const [examSyllabusMap, setExamSyllabusMap] = useState<{ [key: string]: string }>({});
@@ -140,7 +102,6 @@ export const ExamAssessment: React.FC = () => {
   const fetchAssignedExams = async () => {
     try {
       setLoading(true);
-      setError(null);
 
       let examsList: any[] = [];
 
@@ -231,8 +192,29 @@ export const ExamAssessment: React.FC = () => {
         syllabusTempMap[participantId] = finalTopic;
         if (initialExamId) syllabusTempMap[initialExamId] = finalTopic;
 
-        assignedByTempMap[participantId] = 'Faculty / Admin';
-        if (initialExamId) assignedByTempMap[initialExamId] = 'Faculty / Admin';
+        const assignedByFullName =
+          item.assignedByName ||
+          item.AssignedByName ||
+          item.assignedByFullName ||
+          item.AssignedByFullName ||
+          examObj.assignedByName ||
+          examObj.AssignedByName ||
+          '';
+
+        const assignedByUserName =
+          item.assignedByUserName ||
+          item.AssignedByUserName ||
+          examObj.assignedByUserName ||
+          examObj.AssignedByUserName ||
+          '';
+
+        const assignedByDisplay =
+          String(assignedByFullName).trim() ||
+          String(assignedByUserName).trim() ||
+          'Faculty / Admin';
+
+        assignedByTempMap[participantId] = assignedByDisplay;
+        if (initialExamId) assignedByTempMap[initialExamId] = assignedByDisplay;
       }
 
       setExamSyllabusMap(syllabusTempMap);
@@ -240,7 +222,7 @@ export const ExamAssessment: React.FC = () => {
 
     } catch (err: any) {
       console.error('Error in fetchAssignedExams:', err);
-      setError('Failed to load assigned exams.');
+      toast.error('Failed to load assigned exams.');
       setAssignedExams([]);
     } finally {
       setLoading(false);
@@ -253,45 +235,49 @@ export const ExamAssessment: React.FC = () => {
 
   const handleAccept = async (participantId: number) => {
     try {
-      setError(null);
       await assessmentPortalServices.respondInvitation({ participantId: Number(participantId), accept: true });
-      setMessage('Exam invitation accepted successfully.');
+      toast.success('Exam invitation accepted successfully.');
       fetchAssignedExams();
     } catch (err: any) {
       console.error('Accept invitation failed:', err?.response || err);
       const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to accept invitation.';
-      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+      toast.error(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
     }
   };
 
   const handleDecline = async (participantId: number) => {
-    if (!window.confirm('Are you sure you want to decline this exam invitation?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Decline Invitation',
+      message: 'Are you sure you want to decline this exam invitation?',
+      confirmText: 'Decline',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
     try {
-      setError(null);
       await assessmentPortalServices.respondInvitation({ participantId: Number(participantId), accept: false });
-      setMessage('Exam invitation declined.');
+      toast.info('Exam invitation declined.');
       fetchAssignedExams();
     } catch (err: any) {
       console.error('Decline invitation failed:', err?.response || err);
       const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to decline invitation.';
-      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+      toast.error(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
     }
   };
 
   const handleStartExam = async (participantId: number, startDateObj: Date | null) => {
     if (startDateObj && !isNaN(startDateObj.getTime()) && Date.now() < startDateObj.getTime()) {
-      setError(`Entry blocked until exam starts (${startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}).`);
+      toast.warning(`Entry blocked until exam starts (${startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}).`);
       return;
     }
 
     try {
-      setError(null);
       const res = await axios.post(`/Participants/start/${participantId}`);
-      setMessage(res.data?.message || 'Exam started successfully!');
+      toast.success(res.data?.message || 'Exam started successfully!');
       window.location.href = `/exam-hall/${participantId}`;
     } catch (err: any) {
       const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to start exam.';
-      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+      toast.error(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
     }
   };
 
@@ -303,44 +289,46 @@ export const ExamAssessment: React.FC = () => {
 
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     if (!isPdf) {
-      setError('Only PDF documents (.pdf) are allowed for offline answer sheet upload.');
+      toast.warning('Only PDF documents (.pdf) are allowed for offline answer sheet upload.');
       setSelectedPdfMap(prev => ({ ...prev, [participantId]: null }));
       return;
     }
 
-    setError(null);
     setSelectedPdfMap(prev => ({ ...prev, [participantId]: file }));
   };
 
   const handleUploadOfflinePdf = async (participantId: number, startDateObj: Date | null) => {
     if (startDateObj && !isNaN(startDateObj.getTime()) && Date.now() < startDateObj.getTime()) {
-      setError(`Submission blocked until exam starts (${startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}).`);
+      toast.warning(`Submission blocked until exam starts (${startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}).`);
       return;
     }
 
     const file = selectedPdfMap[participantId];
     if (!file) {
-      setError('Please select a PDF answer sheet file before uploading.');
+      toast.warning('Please select a PDF answer sheet file before uploading.');
       return;
     }
 
-    if (!window.confirm(`Upload "${file.name}" and submit your offline exam? No further changes will be allowed.`)) {
-      return;
-    }
+    const confirmed = await toast.confirm({
+      title: 'Submit Offline Answer Sheet',
+      message: `Upload "${file.name}" and submit your offline exam? No further changes will be allowed.`,
+      confirmText: 'Upload & Submit',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
 
     try {
-      setError(null);
       setUploadingPdfMap(prev => ({ ...prev, [participantId]: true }));
 
       const res = await assessmentPortalServices.uploadOfflineScript(participantId, file);
 
-      setMessage(res?.message || 'Offline answer sheet PDF uploaded and submitted successfully!');
+      toast.success(res?.message || 'Offline answer sheet PDF uploaded and submitted successfully!');
       setSelectedPdfMap(prev => ({ ...prev, [participantId]: null }));
       fetchAssignedExams();
     } catch (err: any) {
       console.error('Offline PDF upload failed:', err?.response || err);
       const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Failed to upload PDF answer sheet.';
-      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+      toast.error(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
     } finally {
       setUploadingPdfMap(prev => ({ ...prev, [participantId]: false }));
     }
@@ -348,39 +336,35 @@ export const ExamAssessment: React.FC = () => {
 
   const handleViewResult = async (participantId: number) => {
     try {
-      setError(null);
       const res = await assessmentPortalServices.getMyResult(participantId);
       setExamResultData(res);
       setIsResultModalOpen(true);
     } catch (err: any) {
       const errDetail = err?.response?.data?.message || err?.response?.data || err?.message || 'Result not published or available yet.';
-      setError(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
+      toast.error(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail));
     }
   };
 
-  const filteredAndSortedExams = [...assignedExams]
-    .filter(item => getExamCategory(item, nowMs) !== null)
-    .sort((a, b) => getRecentInviteOrderValue(b) - getRecentInviteOrderValue(a));
+  const sortedExams = [...assignedExams].sort(
+    (a, b) => getRecentInviteOrderValue(b) - getRecentInviteOrderValue(a)
+  );
 
   return (
     <div className="manage-page" style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto' }}>
       <h2>Exam Assessment & Answering Portal</h2>
 
-      {message && <p className="manage-success" style={{ color: '#2e7d32', marginBottom: '15px' }}>{message}</p>}
-      {error && <p className="manage-error" style={{ color: '#dc3545', marginBottom: '15px' }}>{error}</p>}
-
       {/* --- RESULT POPUP MODAL --- */}
       {isResultModalOpen && (
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: '0', background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
           <div className="modal-content" style={{ background: '#fff', padding: '30px', borderRadius: '16px', maxWidth: '650px', width: '90%', maxHeight: '85vh', overflowY: 'auto', boxShadow: '0 10px 30px rgba(0,0,0,0.2)', position: 'relative' }}>
-            <button 
-              onClick={() => setIsResultModalOpen(false)} 
+            <button
+              onClick={() => setIsResultModalOpen(false)}
               style={{ position: 'absolute', top: '15px', right: '20px', background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer' }}
             >
               &times;
             </button>
             <h3 style={{ color: '#375534', marginBottom: '16px' }}>📊 Exam Result & Evaluation</h3>
-            
+
             {examResultData ? (
               <div style={{ display: 'grid', gap: '15px', fontSize: '0.95rem', color: '#2b2a28' }}>
                 {/* Summary Section */}
@@ -405,6 +389,9 @@ export const ExamAssessment: React.FC = () => {
                   ) : (
                     (examResultData.breakdown || examResultData.Breakdown || []).map((item: any, idx: number) => {
                       const qTitle = item.questionTitle || item.QuestionTitle || `Question ${idx + 1}`;
+                      const qImageUrl = resolveBackendFileUrl(
+                        item.questionImageUrl ?? item.QuestionImageUrl ?? item.imageUrl ?? item.ImageUrl
+                      );
                       const awarded = item.awardedMarks ?? item.AwardedMarks ?? item.marks ?? item.Marks ?? 0;
                       const max = item.maxMarks ?? item.MaxMarks ?? 0;
                       const reason = item.reasonOfMarking || item.ReasonOfMarking || 'No feedback provided.';
@@ -417,6 +404,21 @@ export const ExamAssessment: React.FC = () => {
                               {awarded} / {max} Marks
                             </span>
                           </div>
+                          {qImageUrl && (
+                            <div style={{ margin: '8px 0' }}>
+                              <img
+                                src={qImageUrl}
+                                alt={qTitle}
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '180px',
+                                  objectFit: 'contain',
+                                  borderRadius: '6px',
+                                  border: '1px solid rgba(0, 0, 0, 0.08)',
+                                }}
+                              />
+                            </div>
+                          )}
                           <p style={{ fontSize: '0.85rem', color: '#555', margin: 0 }}>
                             <strong>Reason / Feedback:</strong> {reason}
                           </p>
@@ -430,8 +432,8 @@ export const ExamAssessment: React.FC = () => {
               <p>Loading result details...</p>
             )}
 
-            <button 
-              onClick={() => setIsResultModalOpen(false)} 
+            <button
+              onClick={() => setIsResultModalOpen(false)}
               style={{ marginTop: '20px', width: '100%', background: '#375534', color: '#fff', border: 'none', padding: '10px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 }}
             >
               Close
@@ -447,39 +449,50 @@ export const ExamAssessment: React.FC = () => {
           <p>Loading assigned exams...</p>
         ) : (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {filteredAndSortedExams.map((item, idx) => {
+            {sortedExams.map((item, idx) => {
               const examObj = item.exam || item;
               const participantId = item.participantId ?? item.ParticipantId ?? item.id;
               const examId = item.examId || examObj.id || item.id || item.ExamId;
               const examTitle = item.examName || item.ExamName || examObj.name || examObj.title || 'Untitled Exam';
               const participantType = Number(item.type ?? item.Type ?? examObj.type ?? PARTICIPANT_TYPE.Online);
               const isOfflineExam = participantType === PARTICIPANT_TYPE.Offline;
-              
+
               const startDateObj = examObj.startDate || item.startDate || item.StartDate ? new Date(examObj.startDate || item.startDate || item.StartDate) : null;
               const endDateObj = examObj.endDate || item.endDate || item.EndDate ? new Date(examObj.endDate || item.endDate || item.EndDate) : null;
-              
+
               const startDateStr = startDateObj && !isNaN(startDateObj.getTime()) ? startDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'N/A';
               const endDateStr = endDateObj && !isNaN(endDateObj.getTime()) ? endDateObj.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'N/A';
 
-              // Safely lookup syllabus topic by participantId or examId
-              const syllabusTopic = 
-                examSyllabusMap[participantId] || 
-                examSyllabusMap[examId] || 
+              const syllabusTopic =
+                examSyllabusMap[participantId] ||
+                examSyllabusMap[examId] ||
                 'General Syllabus';
 
-              const assignedByUser = examAssignedByMap[examId] || examAssignedByMap[participantId] || 'Faculty / Admin';
+              const assignedByUser =
+                examAssignedByMap[participantId] ||
+                examAssignedByMap[examId] ||
+                item.assignedByName ||
+                item.AssignedByName ||
+                item.assignedByFullName ||
+                item.AssignedByFullName ||
+                item.assignedByUserName ||
+                item.AssignedByUserName ||
+                'Faculty / Admin';
 
-              const category = getExamCategory(item, nowMs) || 'invited';
-              const status = item.participantStatus ?? item.ParticipantStatus ?? item.status ?? examObj.status ?? PARTICIPANT_STATUS.Invited;
-              const resultStatus = item.resultStatus ?? item.ResultStatus ?? RESULT_STATUS.Inactive;
+              const status = Number(item.participantStatus ?? item.ParticipantStatus ?? item.status ?? examObj.status ?? PARTICIPANT_STATUS.Invited);
+              const resultStatus = Number(item.resultStatus ?? item.ResultStatus ?? RESULT_STATUS.Inactive);
 
-              const isInvited = category === 'invited' && status === PARTICIPANT_STATUS.Invited;
-              const isAccepted = category === 'invited' && status === PARTICIPANT_STATUS.Accepted;
-              const isCompleted = category === 'completed';
-              const isAttended = category === 'attended';
-              const isDeclined = category === 'declined';
-              const isExpired = category === 'expired';
+              const isInvited = status === PARTICIPANT_STATUS.Invited;
+              const isAccepted = status === PARTICIPANT_STATUS.Accepted;
+              const isAttended = status === PARTICIPANT_STATUS.Attended;
+              const isCompleted = status === PARTICIPANT_STATUS.Completed;
+              const isSuspended = status === PARTICIPANT_STATUS.Suspended;
+              const isAbsent = status === PARTICIPANT_STATUS.Absent;
+              const isExpired = Boolean(endDateObj && !isNaN(endDateObj.getTime()) && endDateObj.getTime() < nowMs);
+              const isEffectiveAbsent = isAbsent || (isExpired && !isCompleted && !isAttended && !isSuspended);
+
               const canViewResult = isCompleted && resultStatus === RESULT_STATUS.Published;
+              const canEnterExam = (isAccepted || isAttended) && !isExpired && !isCompleted && !isEffectiveAbsent;
               const timeUntilStartMs = startDateObj && !isNaN(startDateObj.getTime())
                 ? startDateObj.getTime() - nowMs
                 : 0;
@@ -489,12 +502,12 @@ export const ExamAssessment: React.FC = () => {
               const isUploadingPdf = Boolean(uploadingPdfMap[participantId]);
 
               return (
-                <div 
-                  key={participantId || idx} 
-                  style={{ 
-                    background: 'rgba(255, 255, 255, 0.85)', 
-                    borderRadius: '12px', 
-                    padding: '20px 24px', 
+                <div
+                  key={participantId || idx}
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.85)',
+                    borderRadius: '12px',
+                    padding: '20px 24px',
                     border: '1px solid rgba(55, 85, 52, 0.15)',
                     display: 'flex',
                     flexDirection: 'column',
@@ -502,14 +515,18 @@ export const ExamAssessment: React.FC = () => {
                     position: 'relative'
                   }}
                 >
-                  {/* Status Badge */}
+                  {/* Raw ParticipantStatus Badge */}
                   <div style={{ position: 'absolute', top: '20px', right: '24px' }}>
                     {isCompleted ? (
                       <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#2e7d32', background: 'rgba(46, 125, 50, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Completed</span>
+                    ) : isEffectiveAbsent ? (
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Absent</span>
+                    ) : isSuspended ? (
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Suspended</span>
                     ) : isAttended ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1d4ed8', background: 'rgba(29, 78, 216, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Attended</span>
-                    ) : isDeclined ? (
-                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Declined</span>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1d4ed8', background: 'rgba(29, 78, 216, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>In Progress</span>
+                    ) : isAccepted ? (
+                      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#2e7d32', background: 'rgba(46, 125, 50, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Accepted</span>
                     ) : isExpired ? (
                       <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc3545', background: 'rgba(220, 53, 69, 0.1)', padding: '4px 12px', borderRadius: '20px' }}>Expired</span>
                     ) : (
@@ -533,7 +550,7 @@ export const ExamAssessment: React.FC = () => {
                       {isOfflineExam ? 'Offline Exam' : 'Online Exam'}
                     </span>
                   </div>
-                  
+
                   <div style={{ fontSize: '0.95rem', color: '#375534' }}>
                     <strong>Syllabus:</strong> {syllabusTopic}
                   </div>
@@ -548,15 +565,15 @@ export const ExamAssessment: React.FC = () => {
 
                   {/* Actions */}
                   <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '8px' }}>
-                    {isInvited && !isExpired && !isCompleted && !isAttended && !isDeclined && (
+                    {isInvited && !isExpired && !isCompleted && !isSuspended && !isEffectiveAbsent && (
                       <>
-                        <button 
+                        <button
                           onClick={() => handleAccept(participantId)}
                           style={{ background: '#d97706', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
                         >
                           Accept Invitation
                         </button>
-                        <button 
+                        <button
                           onClick={() => handleDecline(participantId)}
                           style={{ background: '#dc3545', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
                         >
@@ -565,7 +582,7 @@ export const ExamAssessment: React.FC = () => {
                       </>
                     )}
 
-                    {isAccepted && !isExpired && !isCompleted && !isAttended && (
+                    {canEnterExam && (
                       isWaitingForStart ? (
                         <div
                           style={{
@@ -649,7 +666,7 @@ export const ExamAssessment: React.FC = () => {
                           </button>
                         </div>
                       ) : (
-                        <button 
+                        <button
                           onClick={() => handleStartExam(participantId, startDateObj)}
                           style={{ background: '#2e7d32', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
                         >
@@ -659,7 +676,7 @@ export const ExamAssessment: React.FC = () => {
                     )}
 
                     {canViewResult && (
-                      <button 
+                      <button
                         onClick={() => handleViewResult(participantId)}
                         style={{ background: '#375534', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}
                       >
@@ -667,7 +684,7 @@ export const ExamAssessment: React.FC = () => {
                       </button>
                     )}
 
-                    {isAttended && (
+                    {isCompleted && !canViewResult && (
                       <div style={{ fontSize: '0.85rem', color: '#6b6252', fontStyle: 'italic' }}>
                         {isOfflineExam
                           ? 'Answer sheet PDF submitted. Result is not published yet.'
@@ -675,7 +692,13 @@ export const ExamAssessment: React.FC = () => {
                       </div>
                     )}
 
-                    {isExpired && !isCompleted && !isAttended && !isDeclined && (
+                    {isEffectiveAbsent && (
+                      <div style={{ fontSize: '0.85rem', color: '#dc3545', fontStyle: 'italic' }}>
+                        Exam deadline passed without completion. Marked as Absent.
+                      </div>
+                    )}
+
+                    {isExpired && !isCompleted && !isSuspended && !isEffectiveAbsent && (
                       <div style={{ fontSize: '0.85rem', color: '#dc3545', fontStyle: 'italic' }}>
                         Exam session expired. Entry is closed.
                       </div>
@@ -685,7 +708,7 @@ export const ExamAssessment: React.FC = () => {
               );
             })}
 
-            {filteredAndSortedExams.length === 0 && (
+            {sortedExams.length === 0 && (
               <p style={{ textAlign: 'center', color: '#6b6252', fontStyle: 'italic' }}>No assigned exams found.</p>
             )}
           </div>

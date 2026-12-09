@@ -13,6 +13,7 @@ import ExamAssessment from './Components/Pages/ExamAssessment';
 import AssignStudents from './Components/Pages/AssignStudents';
 import ExamHall from './Components/Pages/ExamHall';
 import Grading from './Components/Pages/Grading';
+import { ToastProvider } from './Components/Pages/GlassToast';
 
 function NavigatorSetup() {
   const navigate = useNavigate();
@@ -56,10 +57,12 @@ function AppContent() {
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <NavigatorSetup />
-        <AppContent />
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <NavigatorSetup />
+          <AppContent />
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 }

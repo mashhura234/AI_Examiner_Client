@@ -4,6 +4,7 @@ import { evaluateSubmissionWithAi } from '../../Services/aiService';
 import { examServices } from '../../Services/examServices';
 import { GradingServices } from '../../Services/gradingServices';
 import { questionServices } from '../../Services/questionServices';
+import { useToast } from './GlassToast';
 import '../../Styles/Grading.css';
 
 const PARTICIPANT_TYPE = {
@@ -63,10 +64,27 @@ const getQuestionDescText = (q: any): string => {
   return String(rawDesc ?? '').trim();
 };
 
+const getQuestionImageUrl = (q: any): string => {
+  const rawUrl =
+    q?.questionImageUrl ??
+    q?.QuestionImageUrl ??
+    q?.imageUrl ??
+    q?.ImageUrl ??
+    '';
+  return resolveBackendFileUrl(String(rawUrl ?? '').trim());
+};
+
+const getAnswerImageUrl = (q: any): string => {
+  const rawUrl =
+    q?.answerImageUrl ??
+    q?.AnswerImageUrl ??
+    '';
+  return resolveBackendFileUrl(String(rawUrl ?? '').trim());
+};
+
 const normalizeQuestionItem = (q: any, idx: number) => {
   const dbId = Number(q?.questionId ?? q?.QuestionId ?? q?.id ?? q?.Id ?? 0);
   const hasDbId = Number.isFinite(dbId) && dbId > 0;
-  // Positive IDs are real DB Question IDs; negative fallback IDs keep local UI controls responsive
   const stateKey = hasDbId ? dbId : -(idx + 1);
   const rawMax = Number(q?.maxMarks ?? q?.MaxMarks ?? q?.marks ?? q?.Marks ?? 5);
   const maxMarks = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 5;
@@ -80,6 +98,8 @@ const normalizeQuestionItem = (q: any, idx: number) => {
     _dbQuestionId: hasDbId ? dbId : null,
     _title: getQuestionTitleText(q, idx),
     _description: getQuestionDescText(q),
+    _questionImageUrl: getQuestionImageUrl(q),
+    _answerImageUrl: getAnswerImageUrl(q),
     _maxMarks: maxMarks,
     _awardedMarks: awardedMarks,
     _reason: reasonOfMarking,
@@ -113,6 +133,7 @@ const fetchQuestionPaperFallback = async (
           questionId: q.id ?? q.Id,
           questionTitle: getQuestionTitleText(q, idx),
           questionDescription: getQuestionDescText(q),
+          questionImageUrl: q.imageUrl ?? q.ImageUrl ?? '',
           questionType: q.type ?? q.Type,
           maxMarks: Number(q.marks ?? q.Marks ?? 5),
           awardedMarks: 0,
@@ -129,6 +150,8 @@ const fetchQuestionPaperFallback = async (
 };
 
 export const Grading: React.FC = () => {
+  const toast = useToast();
+
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | ''>('');
   const [submissions, setSubmissions] = useState<any[]>([]);
@@ -139,8 +162,6 @@ export const Grading: React.FC = () => {
   const [savingAction, setSavingAction] = useState<boolean>(false);
   const [aiEvaluating, setAiEvaluating] = useState<boolean>(false);
   const [isAiEvalSuccessModalOpen, setIsAiEvalSuccessModalOpen] = useState<boolean>(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   // Active grading workspace state
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
@@ -167,7 +188,7 @@ export const Grading: React.FC = () => {
         }
       } catch (err: any) {
         if (!isMounted) return;
-        setError(extractErrorText(err, 'Failed to load faculty exams.'));
+        toast.error(extractErrorText(err, 'Failed to load faculty exams.'));
       } finally {
         if (isMounted) setLoadingExams(false);
       }
@@ -183,15 +204,16 @@ export const Grading: React.FC = () => {
     const seq = ++submissionsSeqRef.current;
     try {
       setLoadingSubmissions(true);
-      setError(null);
-      setMessage(null);
       const data = await GradingServices.getPendingSubmissions(Number(selectedExamId));
       if (seq !== submissionsSeqRef.current) return;
       const subsArray = Array.isArray(data) ? data : [];
       setSubmissions(subsArray);
+      if (subsArray.length === 0) {
+        toast.info('No submissions found for this exam yet.');
+      }
     } catch (err: any) {
       if (seq !== submissionsSeqRef.current) return;
-      setError(extractErrorText(err, 'Failed to load submissions for grading.'));
+      toast.error(extractErrorText(err, 'Failed to load submissions for grading.'));
       setSubmissions([]);
     } finally {
       if (seq === submissionsSeqRef.current) {
@@ -271,7 +293,6 @@ export const Grading: React.FC = () => {
     const matchedSetName = matchedSub?.setName ?? matchedSub?.SetName ?? '';
 
     try {
-      setError(null);
       setLastDraftSavedAt(null);
       setLoadingSubmissionId(participantId);
 
@@ -326,9 +347,9 @@ export const Grading: React.FC = () => {
           matchedSetName || fallbackResult.setName || '',
           matchedSub
         );
-        setError(`${errMsg} Opened PDF answer sheet in fallback mode.`);
+        toast.warning(`${errMsg} Opened PDF answer sheet in fallback mode.`);
       } else {
-        setError(errMsg);
+        toast.error(errMsg);
       }
     } finally {
       if (seq === requestSeqRef.current) {
@@ -429,13 +450,12 @@ export const Grading: React.FC = () => {
   const handleSaveEvaluation = async (participantId: number) => {
     try {
       setSavingAction(true);
-      setError(null);
       const payload = buildEvaluationPayload(participantId);
       if (payload.evaluations.length > 0) {
         const res = await GradingServices.saveEvaluation(payload as any);
-        setMessage(res?.message || 'Draft marks saved. Click "Submit & Grade" to release results to the student.');
+        toast.success(res?.message || 'Draft marks saved. Click "Submit & Grade" to release results to the student.');
       } else {
-        setMessage('No question items found on this exam to save to Results table; click "Submit & Grade" to publish.');
+        toast.info('No question items found on this exam to save to Results table; click "Submit & Grade" to publish.');
       }
       setLastDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
 
@@ -446,7 +466,7 @@ export const Grading: React.FC = () => {
         })
       );
     } catch (err: any) {
-      setError(extractErrorText(err, 'Failed to save evaluation marks.'));
+      toast.error(extractErrorText(err, 'Failed to save evaluation marks.'));
     } finally {
       setSavingAction(false);
     }
@@ -455,8 +475,6 @@ export const Grading: React.FC = () => {
   const handleEvaluateWithAi = async (participantId: number) => {
     try {
       setAiEvaluating(true);
-      setError(null);
-      setMessage(null);
 
       await evaluateSubmissionWithAi(participantId, isOfflineSubmission);
       await handleOpenGradingWorkspace(participantId);
@@ -469,20 +487,25 @@ export const Grading: React.FC = () => {
       );
 
       setLastDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-      setMessage('AI evaluation completed and saved as draft. Review scores and click "Submit & Grade" to publish.');
       setIsAiEvalSuccessModalOpen(true);
     } catch (err: any) {
-      setError(extractErrorText(err, 'Failed to run AI evaluation.'));
+      toast.error(extractErrorText(err, 'Failed to run AI evaluation.'));
     } finally {
       setAiEvaluating(false);
     }
   };
 
   const handleFinalizeAndPublish = async (participantId: number) => {
-    if (!window.confirm('Are you sure you want to finalize and publish results for this student?')) return;
+    const confirmed = await toast.confirm({
+      title: 'Finalize & Publish Result',
+      message: 'Are you sure you want to finalize and publish results for this student?',
+      confirmText: 'Publish Result',
+      variant: 'primary',
+    });
+    if (!confirmed) return;
+
     try {
       setSavingAction(true);
-      setError(null);
 
       const payload = buildEvaluationPayload(participantId);
       if (payload.evaluations.length > 0) {
@@ -495,7 +518,7 @@ export const Grading: React.FC = () => {
           ? (res?.totalMarks ?? offlineOverallScore)
           : (res?.totalMarks ?? subTotalFallback);
 
-      setMessage(res?.message || 'Result finalized and published successfully.');
+      toast.success(res?.message || 'Result finalized and published successfully.');
 
       setSubmissions(prev =>
         prev.map(sub => {
@@ -513,7 +536,7 @@ export const Grading: React.FC = () => {
       );
       setActiveParticipantId(null);
     } catch (err: any) {
-      setError(extractErrorText(err, 'Failed to publish result.'));
+      toast.error(extractErrorText(err, 'Failed to publish result.'));
     } finally {
       setSavingAction(false);
     }
@@ -598,9 +621,6 @@ export const Grading: React.FC = () => {
   return (
     <div className="manage-page">
       <h2>Faculty Grading & Evaluation Portal</h2>
-
-      {message && <p className="manage-success">{message}</p>}
-      {error && <p className="manage-error">{error}</p>}
 
       {/* AI Evaluation Success Pop-up Modal */}
       {isAiEvalSuccessModalOpen && (
@@ -897,6 +917,8 @@ export const Grading: React.FC = () => {
                       const currentMarks = marksMap[stateKey]?.marks ?? 0;
                       const qTitle = q?._title ?? getQuestionTitleText(q, idx);
                       const qDesc = q?._description ?? getQuestionDescText(q);
+                      const qImageUrl = q?._questionImageUrl ?? getQuestionImageUrl(q);
+                      const ansImageUrl = q?._answerImageUrl ?? getAnswerImageUrl(q);
                       const studentAns =
                         q.answerDescription ??
                         q.selectedOptionTitle ??
@@ -918,10 +940,41 @@ export const Grading: React.FC = () => {
                             <p className="grading-question-desc">{qDesc}</p>
                           )}
 
+                          {qImageUrl && (
+                            <div style={{ margin: '10px 0 12px' }}>
+                              <img
+                                src={qImageUrl}
+                                alt={qTitle}
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '240px',
+                                  objectFit: 'contain',
+                                  borderRadius: '8px',
+                                  border: '1px solid rgba(0, 0, 0, 0.08)',
+                                }}
+                              />
+                            </div>
+                          )}
+
                           {!isOfflineSubmission && (
-                            <p className="grading-student-answer-box">
-                              <strong>Student Answer:</strong> {studentAns}
-                            </p>
+                            <div className="grading-student-answer-box">
+                              <p style={{ margin: 0 }}>
+                                <strong>Student Answer:</strong> {studentAns}
+                              </p>
+                              {ansImageUrl && (
+                                <img
+                                  src={ansImageUrl}
+                                  alt={`Student answer for Question ${idx + 1}`}
+                                  style={{
+                                    maxWidth: '100%',
+                                    maxHeight: '200px',
+                                    objectFit: 'contain',
+                                    borderRadius: '6px',
+                                    marginTop: '8px',
+                                  }}
+                                />
+                              )}
+                            </div>
                           )}
 
                           {/* Score Slider + Numeric Input */}

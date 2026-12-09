@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthService } from '../../Services/authServices';
+import { useToast } from './GlassToast';
 import '../../Styles/Profile.css';
 
 export const Profile: React.FC = () => {
+  const toast = useToast();
   const [profile, setProfile] = useState<any>({
     id: 1,
     firstName: 'Nasrin',
@@ -17,7 +19,6 @@ export const Profile: React.FC = () => {
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [editForm, setEditForm] = useState<any>({});
   const [loading, setLoading] = useState<boolean>(true);
-  const [message, setMessage] = useState<string | null>(null);
   const navigate = useNavigate();
 
   // Load profile data on mount and sync local storage profile image backup
@@ -83,12 +84,10 @@ export const Profile: React.FC = () => {
   const handleEditClick = () => {
     setEditForm(profile);
     setIsEditing(true);
-    setMessage(null);
   };
 
   const handleCancelEdit = () => {
     setIsEditing(false);
-    setMessage(null);
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -116,7 +115,6 @@ export const Profile: React.FC = () => {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      setMessage(null);
       let updatedData = { ...editForm };
 
       // Save profile image directly to localStorage for reliable frontend rendering
@@ -160,28 +158,34 @@ export const Profile: React.FC = () => {
       window.dispatchEvent(new CustomEvent('user-updated', { detail: updatedData }));
 
       setIsEditing(false);
-      setMessage('Profile updated successfully!');
-      setTimeout(() => setMessage(null), 3000);
+      toast.success('Profile updated successfully!');
     } catch (err: any) {
       console.error("Error updating profile", err);
-      setMessage('Failed to update profile.');
+      toast.error('Failed to update profile.');
     }
   };
 
   const handleDeleteAccount = async () => {
-    if (window.confirm("Are you sure you want to delete your account? This action cannot be undone.")) {
-      try {
-        if (profile?.id) {
-          await AuthService.DeleteProfile(profile.id);
-        }
-        sessionStorage.clear();
-        localStorage.clear();
-        navigate('/login');
-      } catch (err) {
-        sessionStorage.clear();
-        localStorage.clear();
-        navigate('/login');
+    const confirmed = await toast.confirm({
+      title: 'Delete Account',
+      message: 'Are you sure you want to delete your account? This action cannot be undone.',
+      confirmText: 'Delete Account',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+      if (profile?.id) {
+        await AuthService.DeleteProfile(profile.id);
       }
+      sessionStorage.clear();
+      localStorage.clear();
+      toast.info('Account deleted.');
+      navigate('/login');
+    } catch (err) {
+      sessionStorage.clear();
+      localStorage.clear();
+      navigate('/login');
     }
   };
 
@@ -237,8 +241,6 @@ export const Profile: React.FC = () => {
           </div>
 
           <hr className="subtle-divider" />
-
-          {message && <div style={{ padding: '8px 12px', background: 'rgba(46, 204, 113, 0.2)', color: '#27ae60', borderRadius: '8px', fontWeight: 600, fontSize: '0.9rem' }}>{message}</div>}
 
           {!isEditing ? (
             <>
