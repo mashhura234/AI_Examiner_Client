@@ -7,11 +7,16 @@ import { gradeServices } from '../../Services/gradeServices';
 import { questionServices } from '../../Services/questionServices';
 
 import type { Exam, CreateExamRequest } from '../../Models/examModel';
-import type { Syllabus, CreateSyllabusRequest } from '../../Models/syllabusModel';
+import type { Syllabus, CreateSyllabusRequest, UpdateSyllabusRequest } from '../../Models/syllabusModel';
 import type { Grade, SetGradesRequest } from '../../Models/gradeModel';
 import type { QuestionSet, QuestionWithOptionsResponse } from '../../Models/questionModel';
 
 import '../../Styles/ESQ_Manage.css';
+
+// Adjustable Syllabus action button colors (update hex/rgba values as desired)
+const SYLLABUS_EDIT_BTN_COLOR = '#375534';
+const SYLLABUS_EXCLUDE_BTN_COLOR = '#d97706';
+const SYLLABUS_ACTIVATE_BTN_COLOR = '#2f6f3e';
 
 const formatLocalDateTimeInput = (value?: string | Date | null): string => {
   if (!value) return '';
@@ -21,6 +26,16 @@ const formatLocalDateTimeInput = (value?: string | Date | null): string => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
+
+const emptySyllabusForm = (examId: number | string = 0): CreateSyllabusRequest => ({
+  examId: Number(examId) || 0,
+  topicName: '',
+  description: '',
+  maxMarks: 10,
+  markValueType: 1,
+  maxQuestions: 5,
+  status: 1,
+});
 
 // **COMPONENT: ESQ_MANAGE MAIN CONTAINER**
 export const ESQ_Manage: React.FC = () => {
@@ -40,6 +55,8 @@ export const ESQ_Manage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [isSyllabusModalOpen, setIsSyllabusModalOpen] = useState<boolean>(false);
+  const [editingSyllabusId, setEditingSyllabusId] = useState<number | null>(null);
+  const [syllabusFilter, setSyllabusFilter] = useState<'all' | 'active' | 'excluded'>('all');
   const [isAiSuccessModalOpen, setIsAiSuccessModalOpen] = useState<boolean>(false);
 
   // **1. EXAMS STATE WITH PARTICIPANT MAPPING**
@@ -62,15 +79,7 @@ export const ESQ_Manage: React.FC = () => {
   // **2. SYLLABUS STATE**
   const [selectedExamForSyllabus, setSelectedExamForSyllabus] = useState<number | ''>('');
   const [syllabusList, setSyllabusList] = useState<Syllabus[]>([]);
-  const [syllabusForm, setSyllabusForm] = useState<CreateSyllabusRequest>({
-    examId: 0,
-    topicName: '',
-    description: '',
-    maxMarks: 10,
-    markValueType: 1,
-    maxQuestions: 5,
-    status: 1,
-  });
+  const [syllabusForm, setSyllabusForm] = useState<CreateSyllabusRequest>(() => emptySyllabusForm(0));
 
   // **3. GRADES STATE**
   const [selectedExamForGrades, setSelectedExamForGrades] = useState<number | ''>('');
@@ -179,9 +188,10 @@ export const ESQ_Manage: React.FC = () => {
 
             if (syllabusArray.length > 0) {
               syllabiTempMap[ex.id] = syllabusArray
+                .filter((s: any) => Number(s?.status) !== 2)
                 .map((s: any) => s.title || s.topicName || '')
                 .filter(Boolean)
-                .join(', ');
+                .join(', ') || 'No Active Syllabus';
             } else {
               syllabiTempMap[ex.id] = 'No Syllabus Assigned';
             }
@@ -211,7 +221,7 @@ export const ESQ_Manage: React.FC = () => {
       .catch(() => setStandardGradesList([]));
   }, []);
 
-  // **EXAM DELETE, ARCHIVE & EDIT HANDLERS**
+  // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
   const handleDeleteExam = async (examId: number) => {
     if (!window.confirm('Are you sure you want to delete this archived exam?')) return;
     try {
@@ -302,8 +312,19 @@ export const ESQ_Manage: React.FC = () => {
   }, [exams]);
 
   // **FETCH SYLLABUS FOR SELECTED SYLLABUS EXAM EFFECT**
+  const refreshSyllabusForExam = async (examId: number) => {
+    const data = await syllabusServices.getSyllabusByExamId(examId);
+    const safeData = Array.isArray(data) ? data : [];
+    setSyllabusList(safeData);
+
+    if (Number(selectedExamForQuestions) === examId) {
+      setQuestionExamSyllabi(safeData);
+    }
+  };
+
   useEffect(() => {
     if (!selectedExamForSyllabus) return;
+    setSyllabusFilter('all');
     const fetchSyllabus = async () => {
       try {
         const data = await syllabusServices.getSyllabusByExamId(Number(selectedExamForSyllabus));
@@ -332,28 +353,91 @@ export const ESQ_Manage: React.FC = () => {
     fetchQuestionSyllabi();
   }, [selectedExamForQuestions]);
 
-  // **CREATE & DELETE SYLLABUS TOPIC HANDLERS**
-  const handleCreateSyllabus = async (e: React.FormEvent) => {
+  // **CREATE, EDIT, TOGGLE STATUS & DELETE SYLLABUS TOPIC HANDLERS**
+  const openAddSyllabusModal = () => {
+    setEditingSyllabusId(null);
+    setSyllabusForm(emptySyllabusForm(selectedExamForSyllabus));
+    setIsSyllabusModalOpen(true);
+  };
+
+  const handleStartEditSyllabus = (topic: Syllabus) => {
+    setEditingSyllabusId(topic.id);
+    setSyllabusForm({
+      examId: topic.examId || Number(selectedExamForSyllabus) || 0,
+      topicName: topic.topicName || '',
+      description: topic.description || '',
+      maxMarks: topic.maxMarks ?? 10,
+      markValueType: topic.markValueType ?? 1,
+      maxQuestions: topic.maxQuestions ?? 5,
+      status: topic.status ?? 1,
+    });
+    setIsSyllabusModalOpen(true);
+  };
+
+  const closeSyllabusModal = () => {
+    setIsSyllabusModalOpen(false);
+    setEditingSyllabusId(null);
+    setSyllabusForm(emptySyllabusForm(selectedExamForSyllabus));
+  };
+
+  const handleSaveSyllabus = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedExamForSyllabus) return alert('Select an exam first');
+    const targetExamId = editingSyllabusId
+      ? Number(syllabusForm.examId || selectedExamForSyllabus)
+      : Number(selectedExamForSyllabus);
+
+    if (!targetExamId) return alert('Select an exam first');
 
     try {
       setError(null);
-      const payload: CreateSyllabusRequest = { ...syllabusForm, examId: Number(selectedExamForSyllabus) };
-      const res = await syllabusServices.addSyllabus(payload);
-      setMessage(res.message || 'Syllabus topic created.');
-      setSyllabusForm({ examId: Number(selectedExamForSyllabus), topicName: '', description: '', maxMarks: 10, markValueType: 1, maxQuestions: 5, status: 1 });
-      setIsSyllabusModalOpen(false);
-      const updated = await syllabusServices.getSyllabusByExamId(Number(selectedExamForSyllabus));
-      setSyllabusList(Array.isArray(updated) ? updated : []);
-
-      if (selectedExamForQuestions === selectedExamForSyllabus) {
-        setQuestionExamSyllabi(Array.isArray(updated) ? updated : []);
+      if (editingSyllabusId) {
+        const payload: UpdateSyllabusRequest = {
+          ...syllabusForm,
+          examId: targetExamId,
+          status: syllabusForm.status ?? 1,
+        };
+        const res = await syllabusServices.updateSyllabus(editingSyllabusId, payload);
+        setMessage(res?.message || 'Syllabus topic updated successfully.');
+      } else {
+        const payload: CreateSyllabusRequest = {
+          ...syllabusForm,
+          examId: targetExamId,
+        };
+        const res = await syllabusServices.addSyllabus(payload);
+        setMessage(res?.message || 'Syllabus topic created.');
       }
 
+      closeSyllabusModal();
+      await refreshSyllabusForExam(targetExamId);
       fetchExams();
     } catch (err: any) {
-      setError(err?.response?.data || 'Failed to create syllabus.');
+      setError(err?.response?.data?.message || err?.response?.data || 'Failed to save syllabus.');
+    }
+  };
+
+  const handleToggleSyllabusStatus = async (topic: Syllabus) => {
+    const isExcluded = topic.status === 2;
+    try {
+      setError(null);
+      const res = isExcluded
+        ? await syllabusServices.activateSyllabus(topic.id)
+        : await syllabusServices.excludeSyllabus(topic.id);
+
+      setMessage(
+        res?.message ||
+          (isExcluded ? 'Syllabus topic activated successfully.' : 'Syllabus topic excluded successfully.')
+      );
+
+      if (selectedExamForSyllabus) {
+        await refreshSyllabusForExam(Number(selectedExamForSyllabus));
+      }
+      fetchExams();
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.message ||
+          err?.response?.data ||
+          (isExcluded ? 'Failed to activate syllabus topic.' : 'Failed to exclude syllabus topic.')
+      );
     }
   };
 
@@ -365,14 +449,12 @@ export const ESQ_Manage: React.FC = () => {
       const res = await syllabusServices.deleteSyllabus(syllabusId);
       setMessage(res?.message || 'Syllabus topic deleted successfully.');
 
-      if (selectedExamForSyllabus) {
-        const updated = await syllabusServices.getSyllabusByExamId(Number(selectedExamForSyllabus));
-        const safeUpdated = Array.isArray(updated) ? updated : [];
-        setSyllabusList(safeUpdated);
+      if (editingSyllabusId === syllabusId) {
+        closeSyllabusModal();
+      }
 
-        if (selectedExamForQuestions === selectedExamForSyllabus) {
-          setQuestionExamSyllabi(safeUpdated);
-        }
+      if (selectedExamForSyllabus) {
+        await refreshSyllabusForExam(Number(selectedExamForSyllabus));
       }
 
       fetchExams();
@@ -789,6 +871,14 @@ export const ESQ_Manage: React.FC = () => {
   const safeSets = Array.isArray(sets) ? sets : [];
   const safeQuestionsList = Array.isArray(questionsList) ? questionsList : [];
 
+  const activeSyllabusCount = safeSyllabusList.filter(s => s.status !== 2).length;
+  const excludedSyllabusCount = safeSyllabusList.filter(s => s.status === 2).length;
+  const filteredSyllabusList = safeSyllabusList.filter(s => {
+    if (syllabusFilter === 'active') return s.status !== 2;
+    if (syllabusFilter === 'excluded') return s.status === 2;
+    return true;
+  });
+
   const selectedExamObj = safeExams.find(ex => Number(ex.id) === Number(selectedExamForQuestions));
   const selectedSetObj = safeSets.find(s => Number(s.id) === Number(selectedSetId));
 
@@ -1100,54 +1190,219 @@ export const ESQ_Manage: React.FC = () => {
                 </select>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h3>Syllabus Integration</h3>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginBottom: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px' }}>
+                  <h3 style={{ margin: 0, fontWeight: 700, color: '#1f241d' }}>Syllabus Integration</h3>
+                  <span style={{ fontSize: '0.85rem', color: '#5c5446' }}>
+                    Manage syllabus topics for question generation (Excluded topics can be reactivated anytime)
+                  </span>
+                </div>
+
                 <button
-                  onClick={() => setIsSyllabusModalOpen(true)}
-                  className="manage-btn manage-btn--success">
+                  type="button"
+                  onClick={openAddSyllabusModal}
+                  className="manage-btn manage-btn--success"
+                  style={{ flexShrink: 0 }}
+                >
                   + Upload New Syllabus
                 </button>
               </div>
 
-              <ul className="manage-list">
-                {safeSyllabusList.map(s => (
-                  <li key={s.id} className="manage-item">
-                    <div>
-                      <h4>{s.topicName}</h4>
-                      <p>{s.description}</p>
-                      <small>{s.status === 2 ? 'Excluded' : 'Active'}</small>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSyllabus(s.id)}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                <button
+                  type="button"
+                  onClick={() => setSyllabusFilter('all')}
+                  style={{
+                    background: syllabusFilter === 'all' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
+                    color: syllabusFilter === 'all' ? '#f7f9f4' : '#3b3730',
+                    border: syllabusFilter === 'all' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
+                    backdropFilter: 'blur(10px)',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  All ({safeSyllabusList.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyllabusFilter('active')}
+                  style={{
+                    background: syllabusFilter === 'active' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
+                    color: syllabusFilter === 'active' ? '#f7f9f4' : '#3b3730',
+                    border: syllabusFilter === 'active' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
+                    backdropFilter: 'blur(10px)',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Active ({activeSyllabusCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyllabusFilter('excluded')}
+                  style={{
+                    background: syllabusFilter === 'excluded' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
+                    color: syllabusFilter === 'excluded' ? '#f7f9f4' : '#3b3730',
+                    border: syllabusFilter === 'excluded' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
+                    backdropFilter: 'blur(10px)',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Excluded ({excludedSyllabusCount})
+                </button>
+              </div>
+
+              <ul
+                style={{
+                  listStyle: 'none',
+                  margin: 0,
+                  padding: '4px 18px',
+                  borderRadius: '14px',
+                  background: 'rgba(255, 255, 255, 0.35)',
+                  backdropFilter: 'blur(12px)',
+                  border: '1px solid rgba(255, 255, 255, 0.55)',
+                }}
+              >
+                {filteredSyllabusList.map((s, idx) => {
+                  const isExcluded = s.status === 2;
+                  const markTypeLabel = s.markValueType === 2 ? 'Flat Mark Value' : 'Percentage Mark Value';
+
+                  return (
+                    <li
+                      key={s.id}
                       style={{
-                        background: '#dc3545',
-                        color: '#fff',
-                        border: 'none',
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        fontSize: '0.85rem',
-                        fontWeight: 600,
-                        flexShrink: 0,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '16px',
+                        padding: '14px 0',
+                        borderBottom: idx < filteredSyllabusList.length - 1 ? '1px solid rgba(55, 85, 52, 0.14)' : 'none',
                       }}
                     >
-                      Delete
-                    </button>
-                  </li>
-                ))}
-                {safeSyllabusList.length === 0 && <p>No syllabus topics added yet. Click "+ Upload New Syllabus" to add one.</p>}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px', marginBottom: '4px' }}>
+                          <span style={{ fontSize: '1rem', fontWeight: 700, color: isExcluded ? '#5c5446' : '#1f241d' }}>
+                            {s.topicName}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.8rem',
+                              fontWeight: 600,
+                              color: isExcluded ? '#9a3412' : '#2f4f32',
+                            }}
+                          >
+                            {isExcluded ? 'Excluded' : 'Active'}
+                          </span>
+                          {isExcluded && (
+                            <span style={{ fontSize: '0.8rem', color: '#6b6252' }}>
+                              Excluded from question generation
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px', fontSize: '0.82rem', color: '#5c5446', marginBottom: '4px' }}>
+                          <span>📝 Max Marks: {s.maxMarks ?? 0}</span>
+                          <span>❓ Max Questions: {s.maxQuestions ?? 0}</span>
+                          <span>📈 {markTypeLabel}</span>
+                        </div>
+
+                        {s.description && (
+                          <p style={{ margin: 0, fontSize: '0.88rem', color: '#3b3730', lineHeight: 1.4 }}>
+                            {s.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditSyllabus(s)}
+                          style={{
+                            background: SYLLABUS_EDIT_BTN_COLOR,
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          ✎ Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSyllabusStatus(s)}
+                          style={{
+                            background: isExcluded ? SYLLABUS_ACTIVATE_BTN_COLOR : SYLLABUS_EXCLUDE_BTN_COLOR,
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {isExcluded ? '✓ Activate' : '⊘ Exclude'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSyllabus(s.id)}
+                          style={{
+                            background: '#c92a2a',
+                            color: '#ffffff',
+                            border: 'none',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            fontSize: '0.82rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          🗑 Delete
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+                {filteredSyllabusList.length === 0 && (
+                  <p style={{ color: '#5c5446', fontStyle: 'italic', padding: '10px 0', margin: 0 }}>
+                    {safeSyllabusList.length === 0
+                      ? 'No syllabus topics added yet. Click "+ Upload New Syllabus" to add one.'
+                      : `No ${syllabusFilter} syllabus topics found for this exam.`}
+                  </p>
+                )}
               </ul>
 
               {isSyllabusModalOpen && (
                 <div className="modal-overlay">
                   <div className="modal-content">
                     <div className="modal-header">
-                      <h3>Configure Syllabus Topic</h3>
-                      <button onClick={() => setIsSyllabusModalOpen(false)} className="modal-close-btn">&times;</button>
+                      <h3>{editingSyllabusId ? 'Edit Syllabus Topic' : 'Configure Syllabus Topic'}</h3>
+                      <button type="button" onClick={closeSyllabusModal} className="modal-close-btn">&times;</button>
                     </div>
 
-                    <form onSubmit={handleCreateSyllabus} className="manage-form">
+                    <form onSubmit={handleSaveSyllabus} className="manage-form">
                       <div>
                         <label>Topic Name</label>
                         <input type="text" placeholder="Topic Name" value={syllabusForm.topicName} onChange={e => setSyllabusForm({ ...syllabusForm, topicName: e.target.value })} required />
@@ -1174,8 +1429,10 @@ export const ESQ_Manage: React.FC = () => {
                         <input type="number" placeholder="Max Questions" value={syllabusForm.maxQuestions ?? ''} onChange={e => setSyllabusForm({ ...syllabusForm, maxQuestions: Number(e.target.value) })} />
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
-                        <button type="button" onClick={() => setIsSyllabusModalOpen(false)} className="manage-btn manage-btn--secondary">Cancel</button>
-                        <button type="submit" className="manage-btn manage-btn--success">Save Syllabus</button>
+                        <button type="button" onClick={closeSyllabusModal} className="manage-btn manage-btn--secondary">Cancel</button>
+                        <button type="submit" className="manage-btn manage-btn--success">
+                          {editingSyllabusId ? 'Update Syllabus' : 'Save Syllabus'}
+                        </button>
                       </div>
                     </form>
                   </div>
@@ -1263,8 +1520,9 @@ export const ESQ_Manage: React.FC = () => {
                     {questionExamSyllabi.length > 0 ? (
                       <ul style={{ margin: 0, paddingLeft: '20px', display: 'grid', gap: '6px' }}>
                         {questionExamSyllabi.map((s: any, idx: number) => (
-                          <li key={idx} style={{ fontSize: '0.9rem', color: '#2b2a28' }}>
+                          <li key={idx} style={{ fontSize: '0.9rem', color: '#2b2a28', opacity: Number(s?.status) === 2 ? 0.65 : 1 }}>
                             <strong>{s.topicName || s.title}:</strong> {s.description || 'No details provided.'} (Max Marks: {s.maxMarks})
+                            {Number(s?.status) === 2 ? ' [Excluded]' : ''}
                           </li>
                         ))}
                       </ul>
