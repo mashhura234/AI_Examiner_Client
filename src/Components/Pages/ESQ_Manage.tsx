@@ -1423,7 +1423,7 @@ export const ESQ_Manage: React.FC = () => {
                                   <path d="M12 20h9" />
                                   <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
                                 </svg>
-                                <span>Edit</span>
+                                {/*<span>Edit</span>*/}
                               </button>
                               <button
                                 type="button"
@@ -1461,7 +1461,7 @@ export const ESQ_Manage: React.FC = () => {
                                   <path d="M14 11v6" />
                                   <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                                 </svg>
-                                <span>Delete</span>
+                                {/*<span>Delete</span>*/}
                               </button>
                             </div>
                           </td>
