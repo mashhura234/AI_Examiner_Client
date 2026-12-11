@@ -6,6 +6,7 @@ import { examServices } from '../../Services/examServices';
 import { syllabusServices } from '../../Services/syllabusServices';
 import { questionServices } from '../../Services/questionServices';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
+import { GradingServices } from '../../Services/gradingServices';
 import LandingPage from './LandingPage';
 import '../../Styles/Home.css';
 
@@ -20,20 +21,46 @@ interface AssessmentStats {
   absent: number;
 }
 
+interface ActiveExamPreviewItem {
+  id: number;
+  title: string;
+  syllabusSummary: string;
+}
+
+interface GradingPublishStats {
+  published: number;
+  unpublished: number;
+}
+
+const isPublishedSubmission = (row: any): boolean => {
+  if (!row || typeof row !== 'object') return false;
+  const rawStatus = row.resultStatus ?? row.ResultStatus;
+  if (typeof rawStatus === 'string') {
+    return rawStatus.trim().toLowerCase() === 'published';
+  }
+  const numStatus = Number(rawStatus);
+  // ResultStatus enum: 0 = Draft/Pending, 1 = Processing, 2 = Published (fallback check for 3 if enum differs)
+  return numStatus === 2 || numStatus === 3;
+};
+
 export const Home: React.FC = () => {
   const isAuthenticated = CommonService.IsAuthenticated();
   const navigate = useNavigate();
-  
+
   const [displayName, setDisplayName] = useState<string>('User');
   const [userInitial, setUserInitial] = useState<string>('U');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
   // Live Dashboard Stats State
   const [activeExamsCount, setActiveExamsCount] = useState<number>(0);
-  const [pendingSyllabusesCount, setPendingSyllabusesCount] = useState<number>(0);
+  const [archivedExamsCount, setArchivedExamsCount] = useState<number>(0);
+  const [totalSyllabiCount, setTotalSyllabiCount] = useState<number>(0);
+  const [topActiveExams, setTopActiveExams] = useState<ActiveExamPreviewItem[]>([]);
+
   const [totalQuestionsCount, setTotalQuestionsCount] = useState<number>(0);
-  const [draftsCount, setDraftsCount] = useState<number>(12);
-  const [syllabusList, setSyllabusList] = useState<any[]>([]);
+  const [draftsCount, setDraftsCount] = useState<number>(0);
+  const [quickAiPrompt, setQuickAiPrompt] = useState<string>('');
+
   const [assessmentStats, setAssessmentStats] = useState<AssessmentStats>({
     invited: 0,
     accepted: 0,
@@ -41,6 +68,11 @@ export const Home: React.FC = () => {
     completed: 0,
     declined: 0,
     absent: 0,
+  });
+
+  const [gradingStats, setGradingStats] = useState<GradingPublishStats>({
+    published: 0,
+    unpublished: 0,
   });
 
   useEffect(() => {
@@ -65,8 +97,8 @@ export const Home: React.FC = () => {
 
           if (profile.profileImageUrl) {
             const cleanPath = profile.profileImageUrl.replace(/\\/g, "/");
-            const fullImg = cleanPath.startsWith("http") 
-              ? cleanPath 
+            const fullImg = cleanPath.startsWith("http")
+              ? cleanPath
               : `${API_BASE_URL}${cleanPath.startsWith("/") ? "" : "/"}${cleanPath}`;
             setAvatarUrl(fullImg);
           }
@@ -77,8 +109,8 @@ export const Home: React.FC = () => {
           const storedUser = localStorage.getItem('user') || localStorage.getItem('userInfo') || localStorage.getItem('currentUser');
           if (storedUser) {
             const parsed = JSON.parse(storedUser);
-            const name = parsed.firstName 
-              ? `${parsed.firstName} ${parsed.lastName || ''}`.trim() 
+            const name = parsed.firstName
+              ? `${parsed.firstName} ${parsed.lastName || ''}`.trim()
               : parsed.name || parsed.userName || parsed.email || 'User';
             setDisplayName(name);
             setUserInitial(name.charAt(0).toUpperCase());
@@ -92,44 +124,102 @@ export const Home: React.FC = () => {
     const fetchDashboardStats = async () => {
       try {
         const examsData = await examServices.getMyExams();
-        const examArray = Array.isArray(examsData) ? examsData : [];
-        
-        const active = examArray.filter(ex => ex.status === 1 || !ex.status).length;
-        setActiveExamsCount(active);
+        const examArray: any[] = Array.isArray(examsData) ? examsData : [];
+
+        const isArchivedExam = (ex: any) => ex?.status === 2 || ex?.status === 'Archived';
+        const activeExams = examArray.filter(ex => !isArchivedExam(ex));
+        const archivedExams = examArray.filter(ex => isArchivedExam(ex));
+
+        setActiveExamsCount(activeExams.length);
+        setArchivedExamsCount(archivedExams.length);
 
         let syllabusSum = 0;
         let questionSum = 0;
-        let allSyllabi: any[] = [];
+        const examSyllabusSummaryMap: Record<number, string> = {};
+        const seenSubmissionIds = new Set<string>();
+        let publishedSum = 0;
+        let unpublishedSum = 0;
 
         for (const ex of examArray) {
           try {
-            const syls = await syllabusServices.getSyllabusByExamId(ex.id);
+            const sylResponse: any = await syllabusServices.getSyllabusByExamId(ex.id);
+            const syls = Array.isArray(sylResponse)
+              ? sylResponse
+              : sylResponse?.syllabus || sylResponse?.items || sylResponse?.data || [];
+
             if (Array.isArray(syls)) {
               syllabusSum += syls.length;
-              allSyllabi.push(...syls);
+              const topicNames = syls
+                .filter((s: any) => Number(s?.status) !== 2)
+                .map((s: any) => s?.topicName || s?.title || '')
+                .filter(Boolean);
+              examSyllabusSummaryMap[ex.id] =
+                topicNames.length > 0
+                  ? topicNames.join(', ')
+                  : syls.length > 0
+                  ? `${syls.length} syllabus item(s)`
+                  : 'No syllabus added';
+            } else {
+              examSyllabusSummaryMap[ex.id] = 'No syllabus added';
+            }
+          } catch {
+            examSyllabusSummaryMap[ex.id] = 'No syllabus added';
+          }
+
+          try {
+            const setsResponse: any = await questionServices.getSetsByExam(ex.id);
+            const sets = Array.isArray(setsResponse)
+              ? setsResponse
+              : setsResponse?.items || setsResponse?.data || [];
+
+            for (const set of sets) {
+              const qsResponse: any = await questionServices.getQuestionsBySet(set.id);
+              const qs = Array.isArray(qsResponse)
+                ? qsResponse
+                : qsResponse?.items || qsResponse?.data || [];
+              questionSum += qs.length;
             }
           } catch {}
 
           try {
-            const sets = await questionServices.getSetsByExam(ex.id);
-            if (Array.isArray(sets)) {
-              for (const set of sets) {
-                const qs = await questionServices.getQuestionsBySet(set.id);
-                if (Array.isArray(qs)) {
-                  questionSum += qs.length;
-                }
+            const pendingResponse: any = await GradingServices.getPendingSubmissions(Number(ex.id));
+            const submissions = Array.isArray(pendingResponse)
+              ? pendingResponse
+              : Array.isArray(pendingResponse?.items)
+              ? pendingResponse.items
+              : Array.isArray(pendingResponse?.data)
+              ? pendingResponse.data
+              : [];
+
+            for (const sub of submissions) {
+              const pid = sub?.participantId ?? sub?.ParticipantId;
+              const key = pid != null ? `p-${pid}` : `ex-${ex.id}-${JSON.stringify(sub)}`;
+              if (seenSubmissionIds.has(key)) continue;
+              seenSubmissionIds.add(key);
+
+              if (isPublishedSubmission(sub)) {
+                publishedSum += 1;
+              } else {
+                unpublishedSum += 1;
               }
             }
           } catch {}
         }
 
-        setPendingSyllabusesCount(syllabusSum);
-        if (questionSum > 0) {
-          setTotalQuestionsCount(questionSum);
-        }
-        if (allSyllabi.length > 0) {
-          setSyllabusList(allSyllabi.slice(0, 2));
-        }
+        setTotalSyllabiCount(syllabusSum);
+        setTotalQuestionsCount(questionSum);
+        setDraftsCount(0);
+        setGradingStats({
+          published: publishedSum,
+          unpublished: unpublishedSum,
+        });
+
+        const firstFiveActive: ActiveExamPreviewItem[] = activeExams.slice(0, 5).map((ex: any) => ({
+          id: Number(ex.id),
+          title: ex.name || ex.title || `Exam #${ex.id}`,
+          syllabusSummary: examSyllabusSummaryMap[ex.id] || ex.syllabusName || 'No syllabus added',
+        }));
+        setTopActiveExams(firstFiveActive);
 
         try {
           const myExamsResponse: any = await assessmentPortalServices.getMyExams();
@@ -205,6 +295,25 @@ export const Home: React.FC = () => {
     fetchDashboardStats();
   }, [isAuthenticated]);
 
+  const handleOpenExamInAllExams = (examId: number) => {
+    navigate('/exams', {
+      state: {
+        esqSection: 'list',
+        highlightExamId: examId,
+      },
+    });
+  };
+
+  const handleQuickAiGenerate = () => {
+    const trimmedPrompt = quickAiPrompt.trim();
+    navigate('/exams?section=ai', {
+      state: {
+        esqSection: 'ai',
+        ...(trimmedPrompt ? { quickAiPrompt: trimmedPrompt } : {}),
+      },
+    });
+  };
+
   if (!isAuthenticated) {
     return <LandingPage />;
   }
@@ -218,8 +327,8 @@ export const Home: React.FC = () => {
         </div>
 
         <div className="home-profile-container">
-          <div 
-            className="home-user-pill" 
+          <div
+            className="home-user-pill"
             onClick={() => navigate('/profile')}
             title="Go to Profile"
             style={{ cursor: 'pointer' }}
@@ -236,97 +345,76 @@ export const Home: React.FC = () => {
 
       {/* 2x2 Glassmorphism Dashboard Cards */}
       <div className="home-dashboard-grid">
-        
-        {/* CARD 1: Exam & Syllabus Management */}
+
+        {/* TOP-LEFT: Exam & Syllabus Management */}
         <div className="home-dash-card">
           <div className="home-card-header">
             <div className="home-card-icon">📄</div>
-            <h3>Exam & Syllabus Management</h3>
+            <div className="home-card-title-group">
+              <h3>Exam & Syllabus Management</h3>
+              <p className="home-card-subtitle">
+                Click any active exam row to jump directly to it in All Exams.
+              </p>
+            </div>
           </div>
 
-          <div className="home-stats-row">
+          <div className="home-stats-row home-stats-row--three">
             <div className="home-stat-box">
               <span className="home-stat-number">{activeExamsCount}</span>
               <span className="home-stat-label">Active Exams</span>
             </div>
             <div className="home-stat-divider"></div>
             <div className="home-stat-box">
-              <span className="home-stat-number">{pendingSyllabusesCount}</span>
-              <span className="home-stat-label">Pending Syllabuses</span>
+              <span className="home-stat-number">{archivedExamsCount}</span>
+              <span className="home-stat-label">Archived Exams</span>
+            </div>
+            <div className="home-stat-divider"></div>
+            <div className="home-stat-box">
+              <span className="home-stat-number">{totalSyllabiCount}</span>
+              <span className="home-stat-label">Total Syllabus</span>
             </div>
           </div>
 
-          <ul className="home-syllabus-list">
-            {syllabusList.length > 0 ? (
-              syllabusList.map((s, idx) => (
-                <li key={s.id || idx} className="home-syllabus-item">
-                  <span>{s.topicName || s.title || 'Syllabus.pdf'}</span>
-                  <div className="home-item-right">
-                    <span className="home-badge active">Active</span>
-                    <span className="home-dots">⋮</span>
-                  </div>
-                </li>
-              ))
+          <div className="home-active-exams-scroll" role="region" aria-label="First 5 active exams">
+            {topActiveExams.length > 0 ? (
+              <ul className="home-syllabus-list">
+                {topActiveExams.map(ex => (
+                  <li
+                    key={ex.id}
+                    className="home-syllabus-item home-syllabus-item--clickable"
+                    onClick={() => handleOpenExamInAllExams(ex.id)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenExamInAllExams(ex.id);
+                      }
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    title={`Open "${ex.title}" in All Exams`}
+                  >
+                    <div className="home-exam-row-main">
+                      <span className="home-exam-row-title">{ex.title}</span>
+                      <span className="home-exam-row-sep">•</span>
+                      <span className="home-exam-row-syllabus">{ex.syllabusSummary}</span>
+                    </div>
+                    <div className="home-item-right">
+                      <span className="home-badge active">Active</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <>
-                <li className="home-syllabus-item">
-                  <span>Syllabus.pdf</span>
-                  <div className="home-item-right">
-                    <span className="home-badge active">Active</span>
-                    <span className="home-dots">⋮</span>
-                  </div>
-                </li>
-                <li className="home-syllabus-item">
-                  <span>Syllabus.pdf</span>
-                  <div className="home-item-right">
-                    <span className="home-badge pending">Pending</span>
-                    <span className="home-dots">⋮</span>
-                  </div>
-                </li>
-              </>
+              <div className="home-empty-preview">No active exams available.</div>
             )}
-          </ul>
+          </div>
 
-          <Link to="/exams" className="home-btn home-btn--primary">
+          <Link to="/exams" state={{ esqSection: 'list' }} className="home-btn home-btn--primary">
             Manage &rarr;
           </Link>
         </div>
 
-        {/* CARD 2: AI Question Generation Studio */}
-        <div className="home-dash-card">
-          <div className="home-card-header">
-            <div className="home-card-icon">✍️</div>
-            <h3>AI Question Generation Studio</h3>
-          </div>
-
-          <div className="home-stats-row">
-            <div className="home-stat-box">
-              <span className="home-stat-number">{totalQuestionsCount}</span>
-              <span className="home-stat-label">Total Questions Generated</span>
-            </div>
-            <div className="home-stat-divider"></div>
-            <div className="home-stat-box">
-              <span className="home-stat-number">{draftsCount}</span>
-              <span className="home-stat-label">Drafts pending</span>
-            </div>
-          </div>
-
-          <div className="home-prompt-box">
-            <input type="text" placeholder="Quick AI Prompt Generator..." className="home-prompt-input" />
-            <button className="home-btn home-btn--accent">+ Generate</button>
-          </div>
-
-          <Link
-            to="/exams?section=ai"
-            state={{ esqSection: 'ai' }}
-            className="home-btn home-btn--primary"
-            style={{ marginTop: '12px' }}
-          >
-            View Studio &rarr;
-          </Link>
-        </div>
-
-        {/* CARD 3: Exam Assessment & Student Assignment */}
+        {/* TOP-RIGHT: Exam Assessment & Assignment */}
         <div className="home-dash-card">
           <div className="home-card-header">
             <div className="home-card-icon">🎓</div>
@@ -375,30 +463,90 @@ export const Home: React.FC = () => {
           </div>
         </div>
 
-        {/* CARD 4: Grading Portal (Replaced Performance Analytics & Reports) */}
+        {/* BOTTOM-LEFT: AI Question Generation Studio */}
         <div className="home-dash-card">
           <div className="home-card-header">
-            <div className="home-card-icon">📝</div>
-            <h3>Grading Portal</h3>
+            <div className="home-card-icon">✍️</div>
+            <div className="home-card-title-group">
+              <h3>AI Question Generation Studio</h3>
+              <p className="home-card-subtitle">
+                Generate AI or manual questions from your syllabus.
+              </p>
+            </div>
           </div>
 
           <div className="home-stats-row">
             <div className="home-stat-box">
-              <span className="home-stat-number">Evaluation</span>
-              <span className="home-stat-label">Faculty Grading Desk</span>
+              <span className="home-stat-number">{totalQuestionsCount}</span>
+              <span className="home-stat-label">Total Questions Generated</span>
             </div>
             <div className="home-stat-divider"></div>
             <div className="home-stat-box">
-              <span className="home-stat-number">Publish</span>
-              <span className="home-stat-label">Scores & Feedback</span>
+              <span className="home-stat-number">{draftsCount}</span>
+              <span className="home-stat-label">Drafts pending</span>
             </div>
           </div>
 
-          <div className="home-quick-links-grid" style={{ marginTop: '15px' }}>
-            <Link to="/grading" className="home-sub-btn" style={{ width: '100%', textAlign: 'center', display: 'block' }}>
-              📝 Open Grading Portal &rarr;
-            </Link>
+          <div className="home-prompt-box">
+            <input
+              type="text"
+              placeholder="Quick AI Prompt Generator..."
+              className="home-prompt-input"
+              value={quickAiPrompt}
+              onChange={e => setQuickAiPrompt(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleQuickAiGenerate();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="home-btn home-btn--accent"
+              onClick={handleQuickAiGenerate}
+            >
+              + Generate
+            </button>
           </div>
+
+          <Link
+            to="/exams?section=ai"
+            state={{ esqSection: 'ai' }}
+            className="home-btn home-btn--primary"
+            style={{ marginTop: '12px' }}
+          >
+            View Studio &rarr;
+          </Link>
+        </div>
+
+        {/* BOTTOM-RIGHT: Grading Portal */}
+        <div className="home-dash-card">
+          <div className="home-card-header">
+            <div className="home-card-icon">📝</div>
+            <div className="home-card-title-group">
+              <h3>Grading Portal</h3>
+              <p className="home-card-subtitle">
+                Evaluate submissions and publish scores &amp; feedback.
+              </p>
+            </div>
+          </div>
+
+          <div className="home-stats-row">
+            <div className="home-stat-box">
+              <span className="home-stat-number">{gradingStats.published}</span>
+              <span className="home-stat-label">Published</span>
+            </div>
+            <div className="home-stat-divider"></div>
+            <div className="home-stat-box">
+              <span className="home-stat-number">{gradingStats.unpublished}</span>
+              <span className="home-stat-label">Unpublished</span>
+            </div>
+          </div>
+
+          <Link to="/grading" className="home-btn home-btn--primary">
+            📝 Open Grading Portal &rarr;
+          </Link>
         </div>
 
       </div>

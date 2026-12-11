@@ -44,6 +44,7 @@ export const ESQ_Manage: React.FC = () => {
   const toast = useToast();
   const aiGeneratorCardRef = useRef<HTMLDivElement | null>(null);
   const questionsListCardRef = useRef<HTMLDivElement | null>(null);
+  const examRowRefs = useRef<{ [examId: number]: HTMLTableRowElement | null }>({});
 
   // **VIEW, TAB & FEEDBACK STATE**
   const [viewMode, setViewMode] = useState<'list' | 'workspace'>('list');
@@ -51,6 +52,7 @@ export const ESQ_Manage: React.FC = () => {
   const [questionAuthoringMode, setQuestionAuthoringMode] = useState<'ai' | 'manual' | 'both'>('ai');
   const [showQuestionsList, setShowQuestionsList] = useState<boolean>(false);
   const [editingExamId, setEditingExamId] = useState<number | null>(null);
+  const [highlightedExamId, setHighlightedExamId] = useState<number | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
 
@@ -133,9 +135,18 @@ export const ESQ_Manage: React.FC = () => {
 
   // **SYNC SIDEBAR / NAVBAR DROPDOWN SELECTION INTO WORKSPACE**
   useEffect(() => {
-    const stateSection = (location.state as { esqSection?: string } | null)?.esqSection;
+    const stateObj = location.state as { esqSection?: string; highlightExamId?: number } | null;
+    const stateSection = stateObj?.esqSection;
     const querySection = new URLSearchParams(location.search).get('section');
     const targetSection = stateSection || querySection;
+
+    if (stateObj?.highlightExamId) {
+      setHighlightedExamId(Number(stateObj.highlightExamId));
+      setExamSearchQuery('');
+      setExamStatusFilter('all');
+      setViewMode('list');
+      return;
+    }
 
     if (!targetSection) {
       setViewMode('list');
@@ -269,6 +280,33 @@ export const ESQ_Manage: React.FC = () => {
 
     return () => window.clearTimeout(timer);
   }, [examSearchQuery, examStatusFilter]);
+
+  // **JUMP TO HIGHLIGHTED EXAM ROW WHEN NAVIGATED FROM DASHBOARD CARD 1**
+  useEffect(() => {
+    if (!highlightedExamId || exams.length === 0) return;
+
+    const targetIndex = exams.findIndex(ex => Number(ex.id) === Number(highlightedExamId));
+    if (targetIndex === -1) return;
+
+    const targetPage = Math.floor(targetIndex / examsPerPage) + 1;
+    setExamCurrentPage(targetPage);
+
+    const scrollTimer = window.setTimeout(() => {
+      examRowRefs.current[highlightedExamId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 120);
+
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedExamId(null);
+    }, 2400);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [highlightedExamId, exams, examsPerPage]);
 
   // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
   const handleDeleteExam = async (examId: number) => {
@@ -981,8 +1019,18 @@ export const ESQ_Manage: React.FC = () => {
   const safeExams = Array.isArray(exams) ? exams : [];
   const safeSyllabusList = Array.isArray(syllabusList) ? syllabusList : [];
   const safeGradesList = Array.isArray(gradesList) ? gradesList : [];
+  const safeStandardGrades = Array.isArray(standardGradesList) ? standardGradesList : [];
   const safeSets = Array.isArray(sets) ? sets : [];
   const safeQuestionsList = Array.isArray(questionsList) ? questionsList : [];
+
+  const selectedGradeExam = safeAllExams.find(ex => Number(ex.id) === Number(selectedExamForGrades));
+  const selectedExamMaxMarks = Number(
+    selectedGradeExam?.maxMarks ?? (selectedGradeExam as any)?.totalMarks ?? 100
+  ) || 100;
+  const selectedExamPassMarks =
+    selectedGradeExam?.minimumMarksRequired !== undefined && selectedGradeExam?.minimumMarksRequired !== null
+      ? Number(selectedGradeExam.minimumMarksRequired)
+      : null;
 
   const activeSyllabusCount = safeSyllabusList.filter(s => s.status !== 2).length;
   const excludedSyllabusCount = safeSyllabusList.filter(s => s.status === 2).length;
@@ -1278,9 +1326,19 @@ export const ESQ_Manage: React.FC = () => {
                       const totalQuestions = (ex as any).totalQuestions ?? (ex as any).questionsCount ?? (ex.maxMarks ? Math.round(ex.maxMarks / 5) : 20);
                       const syllabusTitle = examSyllabiMap[ex.id] || (ex as any).syllabusName || 'No Syllabus Assigned';
                       const isArchived = ex.status === 2 || (ex as any).status === 'Archived';
+                      const isHighlighted = highlightedExamId === Number(ex.id);
 
                       return (
-                        <tr key={ex.id} style={{ background: 'transparent' }}>
+                        <tr
+                          key={ex.id}
+                          ref={el => {
+                            examRowRefs.current[Number(ex.id)] = el;
+                          }}
+                          style={{
+                            background: isHighlighted ? 'rgba(55, 85, 52, 0.14)' : 'transparent',
+                            transition: 'background 0.25s ease',
+                          }}
+                        >
                           <td style={{ background: 'transparent' }}>
                             <strong>{ex.name || (ex as any).title}</strong>
                             {ex.description && <div style={{ fontSize: '0.85rem', color: '#6b6252' }}>{ex.description}</div>}
@@ -1491,35 +1549,44 @@ export const ESQ_Manage: React.FC = () => {
       {/* **VIEW 2: WORKSPACE SUB-TABS CONTAINER** */}
       {viewMode === 'workspace' && (
         <div>
-          <button
-            onClick={() => { setEditingExamId(null); resetQuestionAuthoringForm(); setViewMode('list'); }}
-            className="manage-btn manage-btn--secondary"
-            style={{ marginBottom: '18px', padding: '8px 16px', fontSize: '0.9rem' }}>
-            &larr; Back to All Exams
-          </button>
+          <div className="esq-workspace-nav-row">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingExamId(null);
+                resetQuestionAuthoringForm();
+                setViewMode('list');
+              }}
+              className="esq-back-pill-btn"
+              title="Return to All Exams"
+            >
+              <span aria-hidden="true">&larr;</span>
+              <span>All Exams</span>
+            </button>
 
-          {/* **SUB-TABS NAVIGATION BAR** */}
-          <div className="esq-subtabs">
-            <button
-              onClick={() => setActiveTab('exams')}
-              className={`esq-tab-btn ${activeTab === 'exams' ? 'active' : ''}`}>
-              Exams
-            </button>
-            <button
-              onClick={() => setActiveTab('syllabus')}
-              className={`esq-tab-btn ${activeTab === 'syllabus' ? 'active' : ''}`}>
-              Syllabus
-            </button>
-            <button
-              onClick={() => setActiveTab('grades')}
-              className={`esq-tab-btn ${activeTab === 'grades' ? 'active' : ''}`}>
-              Grades
-            </button>
-            <button
-              onClick={() => setActiveTab('questions')}
-              className={`esq-tab-btn ${activeTab === 'questions' ? 'active' : ''}`}>
-              Questions & Sets
-            </button>
+            {/* **SUB-TABS NAVIGATION BAR** */}
+            <div className="esq-subtabs">
+              <button
+                onClick={() => setActiveTab('exams')}
+                className={`esq-tab-btn ${activeTab === 'exams' ? 'active' : ''}`}>
+                Exams
+              </button>
+              <button
+                onClick={() => setActiveTab('syllabus')}
+                className={`esq-tab-btn ${activeTab === 'syllabus' ? 'active' : ''}`}>
+                Syllabus
+              </button>
+              <button
+                onClick={() => setActiveTab('grades')}
+                className={`esq-tab-btn ${activeTab === 'grades' ? 'active' : ''}`}>
+                Grades
+              </button>
+              <button
+                onClick={() => setActiveTab('questions')}
+                className={`esq-tab-btn ${activeTab === 'questions' ? 'active' : ''}`}>
+                Questions & Sets
+              </button>
+            </div>
           </div>
 
           {/* **TAB 1: EXAM CONFIGURATOR FORM** */}
@@ -1834,111 +1901,85 @@ export const ESQ_Manage: React.FC = () => {
             </div>
           )}
 
-          {/* **TAB 3: GRADE BOUNDARIES TABLE** */}
+          {/* **TAB 3: READ-ONLY UGC MARKS & CGPA DISTRIBUTION FOR SELECTED EXAM** */}
           {activeTab === 'grades' && (
-            <div
-              className="manage-card"
-              style={{
-                background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.30) 100%)',
-                backdropFilter: 'blur(20px)',
-                WebkitBackdropFilter: 'blur(20px)',
-                border: '1px solid rgba(255, 255, 255, 0.78)',
-                borderRadius: '24px',
-                padding: '24px',
-                boxShadow: '0 18px 44px rgba(90, 65, 20, 0.12)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'baseline',
-                  flexWrap: 'wrap',
-                  gap: '10px',
-                  marginBottom: '16px',
-                }}
-              >
-                <h3 style={{ margin: 0, fontWeight: 700, color: '#1f241d' }}>
-                  Configured Grade Boundaries for Selected Exam
-                </h3>
-                <span style={{ fontSize: '0.84rem', color: '#5c5446' }}>
-                  {safeGradesList.length} {safeGradesList.length === 1 ? 'grade tier' : 'grade tiers'}
-                </span>
+            <div>
+              <div className="manage-field">
+                <label><strong>Select Exam: </strong></label>
+                <select value={selectedExamForGrades} onChange={e => setSelectedExamForGrades(Number(e.target.value))}>
+                  {safeAllExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
+                </select>
               </div>
 
-              {safeGradesList.length > 0 ? (
-                <div
-                  className="manage-table-container esq-glass-table-wrap"
-                  style={{
-                    width: '100%',
-                    overflowX: 'auto',
-                    background: 'transparent',
-                    backdropFilter: 'none',
-                    WebkitBackdropFilter: 'none',
-                    border: 'none',
-                    borderRadius: 0,
-                    boxShadow: 'none',
-                  }}
-                >
-                  <table
-                    className="exam-table esq-glass-table"
-                    style={{ width: '100%', background: 'transparent' }}
-                  >
-                    <thead>
-                      <tr>
-                        <th>Grade</th>
-                        <th>Score Range</th>
-                        <th>CGPA</th>
-                        <th>Result</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {safeGradesList.map((g, idx) => {
-                        const isPass = Boolean(g.isPassGrade);
-
-                        return (
-                          <tr key={g.id ?? idx} style={{ background: 'transparent' }}>
-                            <td style={{ fontWeight: 700, color: '#1f241d', background: 'transparent' }}>
-                              {g.name}
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>
-                              {g.min}% – {g.max}%
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap', fontWeight: 600, background: 'transparent' }}>
-                              {g.cgpa}
-                            </td>
-                            <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  padding: '3px 11px',
-                                  borderRadius: '999px',
-                                  fontSize: '0.76rem',
-                                  fontWeight: 700,
-                                  letterSpacing: '0.02em',
-                                  color: isPass ? '#1f5a24' : '#9b2f25',
-                                  background: isPass
-                                    ? 'rgba(46, 125, 50, 0.14)'
-                                    : 'rgba(201, 42, 42, 0.13)',
-                                  border: isPass
-                                    ? '1px solid rgba(46, 125, 50, 0.28)'
-                                    : '1px solid rgba(201, 42, 42, 0.25)',
-                                }}
-                              >
-                                {isPass ? 'PASS' : 'FAIL'}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+              <div className="manage-card" style={{ marginBottom: '20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                  <h3 style={{ margin: 0, color: '#375534' }}>
+                    UGC Standard Marks & CGPA Distribution (Read-Only)
+                  </h3>
+                  <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#375534', background: 'rgba(55,85,52,0.1)', padding: '4px 10px', borderRadius: '999px' }}>
+                    Global UGC Rubric
+                  </span>
                 </div>
-              ) : (
-                <p style={{ margin: 0, color: '#5c5446', fontStyle: 'italic' }}>
-                  No custom grades configured. Using system standard grades.
-                </p>
-              )}
+
+                {selectedGradeExam ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '18px', fontSize: '0.92rem', color: '#2b2a28', background: 'rgba(55,85,52,0.05)', padding: '12px 16px', borderRadius: '10px' }}>
+                    <div><strong>Exam:</strong> {selectedGradeExam.name}</div>
+                    <div><strong>Exam Total Marks:</strong> {selectedExamMaxMarks}</div>
+                    {selectedExamPassMarks !== null && (
+                      <div><strong>Min Required Marks:</strong> {selectedExamPassMarks}</div>
+                    )}
+                  </div>
+                ) : (
+                  <p style={{ margin: 0, color: '#6b6252', fontStyle: 'italic' }}>
+                    Select an exam above to view mark thresholds for that exam.
+                  </p>
+                )}
+              </div>
+
+              <div className="manage-table-container" style={{ width: '100%', overflowX: 'auto' }}>
+                <table className="exam-table" style={{ width: '100%' }}>
+                  <thead>
+                    <tr>
+                      <th>Grade</th>
+                      <th>UGC % Range</th>
+                      <th>Marks Range ({selectedExamMaxMarks} Marks)</th>
+                      <th>CGPA</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {safeStandardGrades.map((g, idx) => {
+                      const minPct = Number(g.min ?? 0);
+                      const maxPct = Number(g.max ?? 100);
+                      const minMarks = ((minPct / 100) * selectedExamMaxMarks).toFixed(2);
+                      const maxMarks = ((maxPct / 100) * selectedExamMaxMarks).toFixed(2);
+                      const cgpaVal = Number(g.cgpa ?? 0).toFixed(2);
+                      const passed = Boolean(g.isPassGrade);
+
+                      return (
+                        <tr key={g.id ?? idx}>
+                          <td><strong>{g.name}</strong></td>
+                          <td>{minPct.toFixed(2)}% – {maxPct.toFixed(2)}%</td>
+                          <td>{minMarks} – {maxMarks}</td>
+                          <td><strong>{cgpaVal}</strong></td>
+                          <td>
+                            <span className={`exam-status-badge ${passed ? 'active' : 'archived'}`}>
+                              {passed ? 'PASS' : 'FAIL'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {safeStandardGrades.length === 0 && (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: '18px', color: '#6b6252' }}>
+                          No UGC standard grade brackets found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

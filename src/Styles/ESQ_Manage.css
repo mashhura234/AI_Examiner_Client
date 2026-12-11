@@ -44,6 +44,48 @@ body:has(.manage-page)::after {
   color: #2b2a28;
 }
 
+/* ---------- Workspace Back Pill + Sub-Tabs Row ---------- */
+.esq-workspace-nav-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.esq-workspace-nav-row .esq-subtabs {
+  margin-bottom: 0;
+}
+
+.esq-back-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(55, 85, 52, 0.24);
+  background: rgba(255, 255, 255, 0.58);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #263824;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(31, 36, 29, 0.06);
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.esq-back-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(55, 85, 52, 0.45);
+  transform: translateX(-2px);
+}
+
+.esq-back-pill-btn:active {
+  transform: translateX(0);
+}
+
 /* ---------- Sub-Tabs Navigation ---------- */
 .esq-subtabs {
   display: inline-flex;
