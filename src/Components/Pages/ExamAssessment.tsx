@@ -80,6 +80,10 @@ export const ExamAssessment: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'invited' | 'active' | 'completed' | 'closed'>('all');
+  const [modeFilter, setModeFilter] = useState<'all' | 'online' | 'offline'>('all');
+
   const [examSyllabusMap, setExamSyllabusMap] = useState<{ [key: string]: string }>({});
   const [examAssignedByMap, setExamAssignedByMap] = useState<{ [key: string]: string }>({});
 
@@ -349,6 +353,82 @@ export const ExamAssessment: React.FC = () => {
     (a, b) => getRecentInviteOrderValue(b) - getRecentInviteOrderValue(a)
   );
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredExams = sortedExams.filter(item => {
+    const examObj = item.exam || item;
+    const participantId = item.participantId ?? item.ParticipantId ?? item.id;
+    const examId = item.examId || examObj.id || item.id || item.ExamId;
+    const examTitle = String(item.examName || item.ExamName || examObj.name || examObj.title || '').toLowerCase();
+    const syllabusTopic = String(examSyllabusMap[participantId] || examSyllabusMap[examId] || 'General Syllabus').toLowerCase();
+    const assignedByUser = String(
+      examAssignedByMap[participantId] ||
+      examAssignedByMap[examId] ||
+      item.assignedByName ||
+      item.AssignedByName ||
+      item.assignedByFullName ||
+      item.AssignedByFullName ||
+      item.assignedByUserName ||
+      item.AssignedByUserName ||
+      'Faculty / Admin'
+    ).toLowerCase();
+
+    if (normalizedSearch) {
+      const matchesText =
+        examTitle.includes(normalizedSearch) ||
+        syllabusTopic.includes(normalizedSearch) ||
+        assignedByUser.includes(normalizedSearch);
+      if (!matchesText) return false;
+    }
+
+    const participantType = Number(item.type ?? item.Type ?? examObj.type ?? PARTICIPANT_TYPE.Online);
+    const isOfflineExam = participantType === PARTICIPANT_TYPE.Offline;
+    if (modeFilter === 'online' && isOfflineExam) return false;
+    if (modeFilter === 'offline' && !isOfflineExam) return false;
+
+    if (statusFilter !== 'all') {
+      const status = Number(
+        item.participantStatus ??
+        item.ParticipantStatus ??
+        item.status ??
+        examObj.status ??
+        PARTICIPANT_STATUS.Invited
+      );
+      const endDateObj = examObj.endDate || item.endDate || item.EndDate
+        ? new Date(examObj.endDate || item.endDate || item.EndDate)
+        : null;
+
+      const isInvited = status === PARTICIPANT_STATUS.Invited;
+      const isAccepted = status === PARTICIPANT_STATUS.Accepted;
+      const isAttended = status === PARTICIPANT_STATUS.Attended;
+      const isCompleted = status === PARTICIPANT_STATUS.Completed;
+      const isSuspended = status === PARTICIPANT_STATUS.Suspended;
+      const isAbsent = status === PARTICIPANT_STATUS.Absent;
+      const isExpired = Boolean(endDateObj && !isNaN(endDateObj.getTime()) && endDateObj.getTime() < nowMs);
+      const isEffectiveAbsent = isAbsent || (isExpired && !isCompleted && !isAttended && !isSuspended);
+
+      if (statusFilter === 'invited' && (!isInvited || isExpired || isCompleted || isSuspended || isEffectiveAbsent)) {
+        return false;
+      }
+      if (statusFilter === 'active' && (!(isAccepted || isAttended) || isExpired || isCompleted || isEffectiveAbsent)) {
+        return false;
+      }
+      if (statusFilter === 'completed' && !isCompleted) {
+        return false;
+      }
+      if (statusFilter === 'closed') {
+  const isClosedOrAbsent = isSuspended || isEffectiveAbsent || (isExpired && !isCompleted);
+
+      if (!isClosedOrAbsent) {
+        return false;
+        }
+      }
+    }
+
+    return true;
+  });
+
+  const hasAssessmentFilters = Boolean(normalizedSearch || statusFilter !== 'all' || modeFilter !== 'all');
+
   return (
     <div className="manage-page" style={{ padding: '30px', maxWidth: '1200px', margin: '0 auto' }}>
       <h2>Exam Assessment & Answering Portal</h2>
@@ -443,13 +523,158 @@ export const ExamAssessment: React.FC = () => {
       )}
 
       <div className="manage-card" style={{ background: 'rgba(255, 255, 255, 0.65)', backdropFilter: 'blur(10px)', borderRadius: '16px', padding: '24px', boxShadow: '0 8px 32px rgba(0,0,0,0.05)' }}>
-        <h3 style={{ marginBottom: '20px', color: '#375534' }}>My Assigned Exams</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+          <h3 style={{ margin: 0, color: '#375534' }}>My Assigned Exams</h3>
+          <div style={{ position: 'relative', flex: '0 1 320px', minWidth: '220px' }}>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search exam, syllabus, or instructor..."
+              aria-label="Search assigned exams"
+              style={{
+                width: '100%',
+                padding: '8px 30px 8px 14px',
+                borderRadius: '12px',
+                border: '1px solid rgba(55, 85, 52, 0.22)',
+                background: 'rgba(255, 255, 255, 0.78)',
+                color: '#2b2a28',
+                fontSize: '0.9rem',
+                outline: 'none',
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: '#6b6252',
+                  cursor: 'pointer',
+                  fontSize: '1rem',
+                  lineHeight: 1,
+                }}
+              >
+                &times;
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Frosted-Glass Status & Mode Filter Bar */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '10px 14px',
+            marginBottom: '20px',
+            borderRadius: '14px',
+            background: 'rgba(255, 255, 255, 0.45)',
+            border: '1px solid rgba(55, 85, 52, 0.14)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {(
+              [
+                { key: 'all', label: 'All' },
+                { key: 'invited', label: 'Invited' },
+                { key: 'active', label: 'Active' },
+                { key: 'completed', label: 'Completed' },
+                { key: 'closed', label: 'Closed / Absent' },
+              ] as const
+            ).map(tab => {
+              const active = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  style={{
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    border: active ? '1px solid #375534' : '1px solid rgba(55, 85, 52, 0.18)',
+                    background: active ? '#375534' : 'rgba(255, 255, 255, 0.65)',
+                    color: active ? '#f7f9f4' : '#3b3730',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            {(
+              [
+                { key: 'all', label: 'All Modes' },
+                { key: 'online', label: 'Online' },
+                { key: 'offline', label: 'Offline' },
+              ] as const
+            ).map(mode => {
+              const active = modeFilter === mode.key;
+              return (
+                <button
+                  key={mode.key}
+                  type="button"
+                  onClick={() => setModeFilter(mode.key)}
+                  style={{
+                    padding: '4px 11px',
+                    borderRadius: '999px',
+                    border: active ? '1px solid #2f6f3e' : '1px solid rgba(55, 85, 52, 0.18)',
+                    background: active ? 'rgba(46, 125, 50, 0.16)' : 'rgba(255, 255, 255, 0.65)',
+                    color: active ? '#1f5a24' : '#3b3730',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {mode.label}
+                </button>
+              );
+            })}
+
+            {hasAssessmentFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('all');
+                  setModeFilter('all');
+                }}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(201, 42, 42, 0.25)',
+                  background: 'rgba(255, 255, 255, 0.72)',
+                  color: '#9b2f25',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
 
         {loading ? (
           <p>Loading assigned exams...</p>
         ) : (
           <div style={{ display: 'grid', gap: '20px' }}>
-            {sortedExams.map((item, idx) => {
+            {filteredExams.map((item, idx) => {
               const examObj = item.exam || item;
               const participantId = item.participantId ?? item.ParticipantId ?? item.id;
               const examId = item.examId || examObj.id || item.id || item.ExamId;
@@ -708,8 +933,12 @@ export const ExamAssessment: React.FC = () => {
               );
             })}
 
-            {sortedExams.length === 0 && (
-              <p style={{ textAlign: 'center', color: '#6b6252', fontStyle: 'italic' }}>No assigned exams found.</p>
+            {filteredExams.length === 0 && (
+              <p style={{ textAlign: 'center', color: '#6b6252', fontStyle: 'italic' }}>
+                {hasAssessmentFilters
+                  ? 'No assigned exams match your current search or filters.'
+                  : 'No assigned exams found.'}
+              </p>
             )}
           </div>
         )}

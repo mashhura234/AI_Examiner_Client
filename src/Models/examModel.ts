@@ -12,6 +12,12 @@ export interface Exam {
   status: number;
 }
 
+export interface ExamSearchParams {
+  query?: string;
+  status?: number | null;
+  syllabusQuery?: string;
+}
+
 export interface CreateExamRequest {
   name: string;
   description: string;

@@ -59,8 +59,11 @@ export const ESQ_Manage: React.FC = () => {
   const [syllabusFilter, setSyllabusFilter] = useState<'all' | 'active' | 'excluded'>('all');
   const [isAiSuccessModalOpen, setIsAiSuccessModalOpen] = useState<boolean>(false);
 
-  // **1. EXAMS STATE WITH PARTICIPANT MAPPING**
+  // **1. EXAMS STATE, SEARCH & PARTICIPANT MAPPING**
+  const [allExams, setAllExams] = useState<Exam[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
+  const [examSearchQuery, setExamSearchQuery] = useState<string>('');
+  const [examStatusFilter, setExamStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
   const [examSyllabiMap, setExamSyllabiMap] = useState<{ [examId: number]: string }>({});
   const [examParticipantsMap, setExamParticipantsMap] = useState<{ [examId: number]: number }>({});
 
@@ -158,23 +161,31 @@ export const ESQ_Manage: React.FC = () => {
     }
   }, [location.pathname, location.search, location.state]);
 
-  // **FETCH EXAMS, SYLLABI SUMMARY & PARTICIPANT COUNTS**
-  const fetchExams = async () => {
+  // **FETCH EXAMS, SYLLABI SUMMARY & FILTERED LIST**
+  const fetchExams = async (
+    searchOverrides?: {
+      query?: string;
+      status?: 'all' | 'active' | 'archived';
+    }
+  ) => {
+    const activeQuery = (searchOverrides?.query ?? examSearchQuery).trim().toLowerCase();
+    const activeStatus = searchOverrides?.status ?? examStatusFilter;
+
     try {
       setLoading(true);
-      const data = await examServices.getMyExams();
-      const examArray = Array.isArray(data) ? data : [];
-      setExams(examArray);
+      const fullData = await examServices.getMyExams();
+      const fullExamArray = Array.isArray(fullData) ? fullData : [];
+      setAllExams(fullExamArray);
 
-      if (examArray.length > 0) {
-        setSelectedExamForSyllabus(prev => (prev === '' ? examArray[0].id : prev));
-        setSelectedExamForGrades(prev => (prev === '' ? examArray[0].id : prev));
-        setSelectedExamForQuestions(prev => (prev === '' ? examArray[0].id : prev));
+      const syllabiTempMap: { [id: number]: string } = {};
+      const participantsTempMap: { [id: number]: number } = {};
 
-        const syllabiTempMap: { [id: number]: string } = {};
-        const participantsTempMap: { [id: number]: number } = {};
+      if (fullExamArray.length > 0) {
+        setSelectedExamForSyllabus(prev => (prev === '' ? fullExamArray[0].id : prev));
+        setSelectedExamForGrades(prev => (prev === '' ? fullExamArray[0].id : prev));
+        setSelectedExamForQuestions(prev => (prev === '' ? fullExamArray[0].id : prev));
 
-        for (const ex of examArray) {
+        for (const ex of fullExamArray) {
           try {
             const sylResponse: any = await syllabusServices.getSyllabusByExamId(ex.id);
             let syllabusArray: any[] = [];
@@ -186,11 +197,12 @@ export const ESQ_Manage: React.FC = () => {
             }
 
             if (syllabusArray.length > 0) {
-              syllabiTempMap[ex.id] = syllabusArray
-                .filter((s: any) => Number(s?.status) !== 2)
-                .map((s: any) => s.title || s.topicName || '')
-                .filter(Boolean)
-                .join(', ') || 'No Active Syllabus';
+              syllabiTempMap[ex.id] =
+                syllabusArray
+                  .filter((s: any) => Number(s?.status) !== 2)
+                  .map((s: any) => s.title || s.topicName || '')
+                  .filter(Boolean)
+                  .join(', ') || 'No Active Syllabus';
             } else {
               syllabiTempMap[ex.id] = 'No Syllabus Assigned';
             }
@@ -204,6 +216,28 @@ export const ESQ_Manage: React.FC = () => {
         setExamSyllabiMap(syllabiTempMap);
         setExamParticipantsMap(participantsTempMap);
       }
+
+      const filteredExamArray = fullExamArray.filter((ex: any) => {
+        const isArchived = ex.status === 2 || ex.status === 'Archived';
+        if (activeStatus === 'active' && isArchived) return false;
+        if (activeStatus === 'archived' && !isArchived) return false;
+
+        if (!activeQuery) return true;
+
+        const titleText = String(ex.name || ex.title || '').toLowerCase();
+        const descText = String(ex.description || '').toLowerCase();
+        const syllabusText = String(
+          syllabiTempMap[ex.id] || examSyllabiMap[ex.id] || ex.syllabusName || ''
+        ).toLowerCase();
+
+        return (
+          titleText.includes(activeQuery) ||
+          descText.includes(activeQuery) ||
+          syllabusText.includes(activeQuery)
+        );
+      });
+
+      setExams(filteredExamArray);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.response?.data || 'Failed to load exams.';
       toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -220,6 +254,18 @@ export const ESQ_Manage: React.FC = () => {
       .then(data => setStandardGradesList(Array.isArray(data) ? data : []))
       .catch(() => setStandardGradesList([]));
   }, []);
+
+  // **DEBOUNCED SEARCH WHEN SEARCH QUERY OR STATUS FILTER CHANGES**
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      fetchExams({
+        query: examSearchQuery,
+        status: examStatusFilter,
+      });
+    }, 280);
+
+    return () => window.clearTimeout(timer);
+  }, [examSearchQuery, examStatusFilter]);
 
   // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
   const handleDeleteExam = async (examId: number) => {
@@ -307,7 +353,7 @@ export const ESQ_Manage: React.FC = () => {
 
   // **DASHBOARD TOTAL SYLLABI & QUESTIONS COUNTER EFFECT**
   useEffect(() => {
-    const safeExamsList = Array.isArray(exams) ? exams : [];
+    const safeExamsList = Array.isArray(allExams) ? allExams : [];
     if (!safeExamsList.length) {
       setTotalSyllabiCount(0);
       setTotalQuestionsCount(0);
@@ -351,7 +397,7 @@ export const ESQ_Manage: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [exams]);
+  }, [allExams]);
 
   // **FETCH SYLLABUS FOR SELECTED SYLLABUS EXAM EFFECT**
   const refreshSyllabusForExam = async (examId: number) => {
@@ -928,6 +974,7 @@ export const ESQ_Manage: React.FC = () => {
   };
 
   // **SAFE DERIVED DATA & BACKEND IMAGE ORIGIN**
+  const safeAllExams = Array.isArray(allExams) ? allExams : [];
   const safeExams = Array.isArray(exams) ? exams : [];
   const safeSyllabusList = Array.isArray(syllabusList) ? syllabusList : [];
   const safeGradesList = Array.isArray(gradesList) ? gradesList : [];
@@ -942,7 +989,7 @@ export const ESQ_Manage: React.FC = () => {
     return true;
   });
 
-  const selectedExamObj = safeExams.find(ex => Number(ex.id) === Number(selectedExamForQuestions));
+  const selectedExamObj = safeAllExams.find(ex => Number(ex.id) === Number(selectedExamForQuestions));
   const selectedSetObj = safeSets.find(s => Number(s.id) === Number(selectedSetId));
 
   const targetExamLabel = selectedExamObj
@@ -953,8 +1000,9 @@ export const ESQ_Manage: React.FC = () => {
     ? (selectedSetObj.name || (selectedSetObj as any).title || `Set #${selectedSetObj.id}`)
     : (selectedSetId ? `Set #${selectedSetId}` : 'None');
 
-  const activeExamsCount = safeExams.filter(ex => ex.status !== 2 && (ex as any).status !== 'Archived').length;
-  const totalExamsCount = safeExams.length;
+  const activeExamsCount = safeAllExams.filter(ex => ex.status !== 2 && (ex as any).status !== 'Archived').length;
+  const totalExamsCount = safeAllExams.length;
+  const hasActiveExamFilters = Boolean(examSearchQuery.trim() || examStatusFilter !== 'all');
 
   // Backend origin for resolving relative image paths (/uploads/questions/...)
   const backendOrigin = 'https://localhost:7240';
@@ -1011,241 +1059,363 @@ export const ESQ_Manage: React.FC = () => {
             </div>
           </div>
 
-          {/* **ALL EXAMS SECTION HEADER & ADD BUTTON** */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <h3 style={{ margin: 0 }}>All Exams</h3>
-            <button
-              onClick={() => {
-                setEditingExamId(null);
-                setExamForm({
-                  name: '',
-                  description: '',
-                  startDate: '',
-                  endDate: '',
-                  resultPublishDate: '',
-                  allowGrading: true,
-                  maxMarks: 100,
-                  minimumMarksRequired: 40,
-                  status: 1,
-                });
-                setViewMode('workspace');
-                setActiveTab('exams');
-              }}
-              className="manage-btn manage-btn--primary"
-              style={{ padding: '8px 20px', fontSize: '0.95rem' }}>
-              + ADD EXAM
-            </button>
-          </div>
+          {/* **SINGLE UNIFIED GLASS CARD FOR ALL EXAMS + SEARCH & STATUS FILTERS** */}
+          <div
+            className="manage-card"
+            style={{
+              background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.30) 100%)',
+              backdropFilter: 'blur(20px)',
+              WebkitBackdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255, 255, 255, 0.78)',
+              borderRadius: '24px',
+              padding: '24px',
+              boxShadow: '0 18px 44px rgba(90, 65, 20, 0.12)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0 }}>All Exams</h3>
+              <button
+                onClick={() => {
+                  setEditingExamId(null);
+                  setExamForm({
+                    name: '',
+                    description: '',
+                    startDate: '',
+                    endDate: '',
+                    resultPublishDate: '',
+                    allowGrading: true,
+                    maxMarks: 100,
+                    minimumMarksRequired: 40,
+                    status: 1,
+                  });
+                  setViewMode('workspace');
+                  setActiveTab('exams');
+                }}
+                className="manage-btn manage-btn--primary"
+                style={{ padding: '8px 20px', fontSize: '0.95rem' }}>
+                + ADD EXAM
+              </button>
+            </div>
 
-          {/* **ALL EXAMS TABLE WITH DYNAMIC DURATION** */}
-          {loading ? <p>Loading exams...</p> : (
-            <div className="manage-table-container" style={{ width: '100%', overflowX: 'auto' }}>
-              <table className="exam-table" style={{ width: '100%' }}>
-                <thead>
-                  <tr>
-                    <th>Exam Title</th>
-                    <th>Syllabus</th>
-                    <th>Date Range</th>
-                    <th>Time Range</th>
-                    <th>Duration</th>
-                    <th>Total Marks</th>
-                    <th>Total Questions</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {safeExams.map(ex => {
-                    const startDateObj = ex.startDate ? new Date(ex.startDate) : null;
-                    const endDateObj = ex.endDate ? new Date(ex.endDate) : null;
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px' }}>
+              <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: '420px' }}>
+                <input
+                  type="text"
+                  value={examSearchQuery}
+                  onChange={e => setExamSearchQuery(e.target.value)}
+                  placeholder="Search exams or syllabus..."
+                  aria-label="Search exams or syllabus"
+                  style={{
+                    width: '100%',
+                    padding: '8px 30px 8px 14px',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(55, 85, 52, 0.2)',
+                    background: 'rgba(255, 255, 255, 0.62)',
+                    color: '#2b2a28',
+                    fontSize: '0.92rem',
+                    outline: 'none',
+                  }}
+                />
+                {examSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setExamSearchQuery('')}
+                    aria-label="Clear exam search"
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: '#6b6252',
+                      cursor: 'pointer',
+                      fontSize: '1rem',
+                      lineHeight: 1,
+                    }}
+                  >
+                    &times;
+                  </button>
+                )}
+              </div>
 
-                    let dateRangeDisplay = 'N/A';
-                    if (startDateObj && endDateObj && !isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
-                      const startMonthName = startDateObj.toLocaleString('en-US', { month: 'short' });
-                      const endMonthName = endDateObj.toLocaleString('en-US', { month: 'short' });
-                      const startDay = startDateObj.getDate();
-                      const endDay = endDateObj.getDate();
-                      const startYear = startDateObj.getFullYear();
-                      const endYear = endDateObj.getFullYear();
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                {(['all', 'active', 'archived'] as const).map(statusKey => {
+                  const isSelected = examStatusFilter === statusKey;
+                  const label =
+                    statusKey === 'all' ? 'All' : statusKey === 'active' ? 'Active' : 'Archived';
+                  return (
+                    <button
+                      key={statusKey}
+                      type="button"
+                      onClick={() => setExamStatusFilter(statusKey)}
+                      style={{
+                        padding: '5px 13px',
+                        borderRadius: '999px',
+                        border: isSelected ? '1px solid #375534' : '1px solid rgba(55, 85, 52, 0.2)',
+                        background: isSelected ? '#375534' : 'rgba(255, 255, 255, 0.52)',
+                        color: isSelected ? '#f7f9f4' : '#3b3730',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
 
-                      if (startMonthName === endMonthName && startYear === endYear) {
-                        dateRangeDisplay = startDay === endDay
-                          ? `${startMonthName} ${startDay}, ${startYear}`
-                          : `${startMonthName} ${startDay} – ${endDay}, ${startYear}`;
-                      } else {
-                        dateRangeDisplay = `${startMonthName} ${startDay}, ${startYear} – ${endMonthName} ${endDay}, ${endYear}`;
+                {hasActiveExamFilters && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExamSearchQuery('');
+                      setExamStatusFilter('all');
+                    }}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '999px',
+                      border: '1px solid rgba(201, 42, 42, 0.25)',
+                      background: 'rgba(255, 255, 255, 0.65)',
+                      color: '#9b2f25',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* **ALL EXAMS TABLE WITHOUT INNER BOX SHAPE** */}
+            {loading ? <p>Loading exams...</p> : (
+              <div
+                className="manage-table-container esq-glass-table-wrap"
+                style={{
+                  width: '100%',
+                  overflowX: 'auto',
+                  background: 'transparent',
+                  backdropFilter: 'none',
+                  WebkitBackdropFilter: 'none',
+                  border: 'none',
+                  borderRadius: '0',
+                  boxShadow: 'none',
+                }}
+              >
+                <table
+                  className="exam-table esq-glass-table"
+                  style={{ width: '100%', background: 'transparent' }}
+                >
+                  <thead>
+                    <tr>
+                      <th>Exam Title</th>
+                      <th>Syllabus</th>
+                      <th>Date Range</th>
+                      <th>Time Range</th>
+                      <th>Duration</th>
+                      <th>Total Marks</th>
+                      <th>Total Questions</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {safeExams.map(ex => {
+                      const startDateObj = ex.startDate ? new Date(ex.startDate) : null;
+                      const endDateObj = ex.endDate ? new Date(ex.endDate) : null;
+
+                      let dateRangeDisplay = 'N/A';
+                      if (startDateObj && endDateObj && !isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
+                        const startMonthName = startDateObj.toLocaleString('en-US', { month: 'short' });
+                        const endMonthName = endDateObj.toLocaleString('en-US', { month: 'short' });
+                        const startDay = startDateObj.getDate();
+                        const endDay = endDateObj.getDate();
+                        const startYear = startDateObj.getFullYear();
+                        const endYear = endDateObj.getFullYear();
+
+                        if (startMonthName === endMonthName && startYear === endYear) {
+                          dateRangeDisplay = startDay === endDay
+                            ? `${startMonthName} ${startDay}, ${startYear}`
+                            : `${startMonthName} ${startDay} – ${endDay}, ${startYear}`;
+                        } else {
+                          dateRangeDisplay = `${startMonthName} ${startDay}, ${startYear} – ${endMonthName} ${endDay}, ${endYear}`;
+                        }
                       }
-                    }
 
-                    const startTimeStr = startDateObj && !isNaN(startDateObj.getTime()) ? startDateObj.toLocaleTimeString([], { timeStyle: 'short' }) : '';
-                    const endTimeStr = endDateObj && !isNaN(endDateObj.getTime()) ? endDateObj.toLocaleTimeString([], { timeStyle: 'short' }) : '';
-                    const timeRangeDisplay = startTimeStr && endTimeStr ? `${startTimeStr} – ${endTimeStr}` : (startTimeStr || 'N/A');
+                      const startTimeStr = startDateObj && !isNaN(startDateObj.getTime()) ? startDateObj.toLocaleTimeString([], { timeStyle: 'short' }) : '';
+                      const endTimeStr = endDateObj && !isNaN(endDateObj.getTime()) ? endDateObj.toLocaleTimeString([], { timeStyle: 'short' }) : '';
+                      const timeRangeDisplay = startTimeStr && endTimeStr ? `${startTimeStr} – ${endTimeStr}` : (startTimeStr || 'N/A');
 
-                    let durationDisplay = (ex as any).duration || 'N/A';
-                    if (startDateObj && endDateObj && !isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
-                      const diffMs = endDateObj.getTime() - startDateObj.getTime();
-                      if (diffMs > 0) {
-                        const totalMinutes = Math.round(diffMs / 60000);
-                        const days = Math.floor(totalMinutes / (60 * 24));
-                        const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
-                        const minutes = totalMinutes % 60;
+                      let durationDisplay = (ex as any).duration || 'N/A';
+                      if (startDateObj && endDateObj && !isNaN(startDateObj.getTime()) && !isNaN(endDateObj.getTime())) {
+                        const diffMs = endDateObj.getTime() - startDateObj.getTime();
+                        if (diffMs > 0) {
+                          const totalMinutes = Math.round(diffMs / 60000);
+                          const days = Math.floor(totalMinutes / (60 * 24));
+                          const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+                          const minutes = totalMinutes % 60;
 
-                        const parts: string[] = [];
-                        if (days > 0) parts.push(`${days} day${days > 1 ? 's' : ''}`);
-                        if (hours > 0) parts.push(`${hours} hour${hours > 1 ? 's' : ''}`);
-                        if (minutes > 0) parts.push(`${minutes} min${minutes > 1 ? 's' : ''}`);
+                          const parts: string[] = [];
+                          if (days > 0) parts.push(`${days} day${days > 1 ? 's' : ''}`);
+                          if (hours > 0) parts.push(`${hours} hour${hours > 1 ? 's' : ''}`);
+                          if (minutes > 0) parts.push(`${minutes} min${minutes > 1 ? 's' : ''}`);
 
-                        durationDisplay = parts.length > 0 ? parts.join(' ') : '0 mins';
+                          durationDisplay = parts.length > 0 ? parts.join(' ') : '0 mins';
+                        }
                       }
-                    }
 
-                    const totalMarks = ex.maxMarks ?? (ex as any).totalMarks ?? 100;
-                    const totalQuestions = (ex as any).totalQuestions ?? (ex as any).questionsCount ?? (ex.maxMarks ? Math.round(ex.maxMarks / 5) : 20);
+                      const totalMarks = ex.maxMarks ?? (ex as any).totalMarks ?? 100;
+                      const totalQuestions = (ex as any).totalQuestions ?? (ex as any).questionsCount ?? (ex.maxMarks ? Math.round(ex.maxMarks / 5) : 20);
+                      const syllabusTitle = examSyllabiMap[ex.id] || (ex as any).syllabusName || 'No Syllabus Assigned';
+                      const isArchived = ex.status === 2 || (ex as any).status === 'Archived';
 
-                    const syllabusTitle = examSyllabiMap[ex.id] || (ex as any).syllabusName || 'No Syllabus Assigned';
-
-                    const isArchived = ex.status === 2 || (ex as any).status === 'Archived';
-
-                    return (
-                      <tr key={ex.id}>
-                        <td>
-                          <strong>{ex.name || (ex as any).title}</strong>
-                          {ex.description && <div style={{ fontSize: '0.85rem', color: '#6b6252' }}>{ex.description}</div>}
-                        </td>
-                        <td>{syllabusTitle}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{dateRangeDisplay}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{timeRangeDisplay}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{durationDisplay}</td>
-                        <td>{totalMarks}</td>
-                        <td style={{ textAlign: 'center' }}>{totalQuestions}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
-                          {!isArchived ? (
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveExam(ex.id)}
-                              title="Click to Archive Exam"
-                              style={{
-                                background: '#2f855a',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                              }}
-                            >
-                              Active
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleArchiveExam(ex.id)}
-                              title="Exam is Archived"
-                              style={{
-                                background: '#d97706',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                              }}
-                            >
-                              Archive
-                            </button>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleEditExam(ex)}
-                              title="Edit Exam"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                background: '#375534',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                              }}
-                            >
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="13"
-                                height="13"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
+                      return (
+                        <tr key={ex.id} style={{ background: 'transparent' }}>
+                          <td style={{ background: 'transparent' }}>
+                            <strong>{ex.name || (ex as any).title}</strong>
+                            {ex.description && <div style={{ fontSize: '0.85rem', color: '#6b6252' }}>{ex.description}</div>}
+                          </td>
+                          <td style={{ background: 'transparent' }}>{syllabusTitle}</td>
+                          <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{dateRangeDisplay}</td>
+                          <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{timeRangeDisplay}</td>
+                          <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{durationDisplay}</td>
+                          <td style={{ background: 'transparent' }}>{totalMarks}</td>
+                          <td style={{ textAlign: 'center', background: 'transparent' }}>{totalQuestions}</td>
+                          <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>
+                            {!isArchived ? (
+                              <button
+                                type="button"
+                                onClick={() => handleArchiveExam(ex.id)}
+                                title="Click to Archive Exam"
+                                style={{
+                                  background: '#2f855a',
+                                  color: '#fff',
+                                  border: 'none',
+                                  padding: '4px 10px',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                }}
                               >
-                                <path d="M12 20h9" />
-                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-                              </svg>
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteExam(ex.id)}
-                              title="Delete Exam"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                background: '#dc3545',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                cursor: 'pointer',
-                                fontSize: '0.8rem',
-                                fontWeight: 600,
-                              }}
-                            >
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                width="13"
-                                height="13"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
+                                Active
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleArchiveExam(ex.id)}
+                                title="Exam is Archived"
+                                style={{
+                                  background: '#d97706',
+                                  color: '#fff',
+                                  border: 'none',
+                                  padding: '4px 10px',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                }}
                               >
-                                <polyline points="3 6 5 6 21 6" />
-                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                <path d="M10 11v6" />
-                                <path d="M14 11v6" />
-                                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                              </svg>
-                              <span>Delete</span>
-                            </button>
-                          </div>
+                                Archive
+                              </button>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap', background: 'transparent' }}>
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleEditExam(ex)}
+                                title="Edit Exam"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  background: '#375534',
+                                  color: '#fff',
+                                  border: 'none',
+                                  padding: '4px 10px',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <svg
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  width="13"
+                                  height="13"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                                </svg>
+                                {/*<span>Edit</span>*/}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExam(ex.id)}
+                                title="Delete Exam"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  background: '#dc3545',
+                                  color: '#fff',
+                                  border: 'none',
+                                  padding: '4px 10px',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                <svg
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  width="13"
+                                  height="13"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <polyline points="3 6 5 6 21 6" />
+                                  <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                  <path d="M10 11v6" />
+                                  <path d="M14 11v6" />
+                                  <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                                </svg>
+                                {/*<span>Delete</span>*/}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {safeExams.length === 0 && (
+                      <tr>
+                        <td colSpan={9} style={{ textAlign: 'center', padding: '20px', background: 'transparent' }}>
+                          {hasActiveExamFilters
+                            ? 'No matching exams found for the selected search or filter criteria.'
+                            : 'No scheduled exams found. Click "+ ADD EXAM" to create one.'}
                         </td>
                       </tr>
-                    );
-                  })}
-                  {safeExams.length === 0 && (
-                    <tr>
-                      <td colSpan={9} style={{ textAlign: 'center', padding: '20px' }}>No scheduled exams found. Click "+ ADD EXAM" to create one.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1329,7 +1499,7 @@ export const ESQ_Manage: React.FC = () => {
               <div className="manage-field">
                 <label><strong>Select Exam: </strong></label>
                 <select value={selectedExamForSyllabus} onChange={e => setSelectedExamForSyllabus(Number(e.target.value))}>
-                  {safeExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
+                  {safeAllExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
                 </select>
               </div>
 
@@ -1590,7 +1760,7 @@ export const ESQ_Manage: React.FC = () => {
               <div className="manage-field">
                 <label><strong>Select Exam: </strong></label>
                 <select value={selectedExamForGrades} onChange={e => setSelectedExamForGrades(Number(e.target.value))}>
-                  {safeExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
+                  {safeAllExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
                 </select>
               </div>
 
@@ -1645,7 +1815,7 @@ export const ESQ_Manage: React.FC = () => {
               <div className="manage-field">
                 <label><strong>Select Exam: </strong></label>
                 <select value={selectedExamForQuestions} onChange={e => setSelectedExamForQuestions(Number(e.target.value))}>
-                  {safeExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
+                  {safeAllExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
                 </select>
               </div>
 
