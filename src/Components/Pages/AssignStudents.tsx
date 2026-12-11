@@ -205,6 +205,19 @@ export const AssignStudents: React.FC = () => {
   const currentExamName = exams.find(e => e.id === Number(selectedExamId))?.name || 'Selected Exam';
   const currentSyllabusName = syllabusList.find(s => s.id === Number(selectedSyllabusId))?.topicName || 'Selected Syllabus';
 
+  const currentPage = Math.max(1, Number(userFilter.pageNumber || 1));
+  const pageSize = Math.max(1, Number(userFilter.pageSize || 10));
+  const hasNextPage = usersList.length >= pageSize;
+  const pageStartItem = usersList.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const pageEndItem = usersList.length === 0 ? 0 : (currentPage - 1) * pageSize + usersList.length;
+
+  const handlePageChange = (nextPage: number) => {
+    setUserFilter(prev => ({
+      ...prev,
+      pageNumber: Math.max(1, nextPage),
+    }));
+  };
+
   return (
     <div className="ap-page">
       <h2>Assign Participants</h2>
@@ -352,8 +365,74 @@ export const AssignStudents: React.FC = () => {
             </table>
           </div>
 
-          <div className="ap-table-footer">
+          <div
+            className="ap-table-footer"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+            }}
+          >
             <span>Selected Students Count: <strong>{selectedUserIds.length}</strong></span>
+
+            {(usersList.length > 0 || currentPage > 1) && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  fontSize: '0.84rem',
+                  color: '#4a453b',
+                }}
+              >
+                {usersList.length > 0 && (
+                  <span>
+                    Showing <strong>{pageStartItem}</strong>–<strong>{pageEndItem}</strong> on page
+                  </span>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(55, 85, 52, 0.25)',
+                    background: currentPage <= 1 ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.72)',
+                    color: currentPage <= 1 ? '#8c8578' : '#1f241d',
+                    fontWeight: 600,
+                    cursor: currentPage <= 1 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  &larr; Prev
+                </button>
+
+                <span style={{ fontWeight: 600, color: '#375534', padding: '0 4px' }}>
+                  Page {currentPage}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={!hasNextPage}
+                  style={{
+                    padding: '5px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(55, 85, 52, 0.25)',
+                    background: !hasNextPage ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.72)',
+                    color: !hasNextPage ? '#8c8578' : '#1f241d',
+                    fontWeight: 600,
+                    cursor: !hasNextPage ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Next &rarr;
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

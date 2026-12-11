@@ -59,11 +59,13 @@ export const ESQ_Manage: React.FC = () => {
   const [syllabusFilter, setSyllabusFilter] = useState<'all' | 'active' | 'excluded'>('all');
   const [isAiSuccessModalOpen, setIsAiSuccessModalOpen] = useState<boolean>(false);
 
-  // **1. EXAMS STATE, SEARCH & PARTICIPANT MAPPING**
+  // **1. EXAMS STATE, SEARCH, PAGINATION & PARTICIPANT MAPPING**
   const [allExams, setAllExams] = useState<Exam[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [examSearchQuery, setExamSearchQuery] = useState<string>('');
   const [examStatusFilter, setExamStatusFilter] = useState<'all' | 'active' | 'archived'>('all');
+  const [examCurrentPage, setExamCurrentPage] = useState<number>(1);
+  const examsPerPage = 5;
   const [examSyllabiMap, setExamSyllabiMap] = useState<{ [examId: number]: string }>({});
   const [examParticipantsMap, setExamParticipantsMap] = useState<{ [examId: number]: number }>({});
 
@@ -257,6 +259,7 @@ export const ESQ_Manage: React.FC = () => {
 
   // **DEBOUNCED SEARCH WHEN SEARCH QUERY OR STATUS FILTER CHANGES**
   useEffect(() => {
+    setExamCurrentPage(1);
     const timer = window.setTimeout(() => {
       fetchExams({
         query: examSearchQuery,
@@ -1004,6 +1007,11 @@ export const ESQ_Manage: React.FC = () => {
   const totalExamsCount = safeAllExams.length;
   const hasActiveExamFilters = Boolean(examSearchQuery.trim() || examStatusFilter !== 'all');
 
+  const totalExamPages = Math.max(1, Math.ceil(safeExams.length / examsPerPage));
+  const safeExamPage = Math.min(examCurrentPage, totalExamPages);
+  const examStartIndex = (safeExamPage - 1) * examsPerPage;
+  const paginatedExams = safeExams.slice(examStartIndex, examStartIndex + examsPerPage);
+
   // Backend origin for resolving relative image paths (/uploads/questions/...)
   const backendOrigin = 'https://localhost:7240';
 
@@ -1222,7 +1230,7 @@ export const ESQ_Manage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {safeExams.map(ex => {
+                    {paginatedExams.map(ex => {
                       const startDateObj = ex.startDate ? new Date(ex.startDate) : null;
                       const endDateObj = ex.endDate ? new Date(ex.endDate) : null;
 
@@ -1357,7 +1365,7 @@ export const ESQ_Manage: React.FC = () => {
                                   <path d="M12 20h9" />
                                   <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
                                 </svg>
-                                {/*<span>Edit</span>*/}
+                                <span>Edit</span>
                               </button>
                               <button
                                 type="button"
@@ -1395,14 +1403,14 @@ export const ESQ_Manage: React.FC = () => {
                                   <path d="M14 11v6" />
                                   <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
                                 </svg>
-                                {/*<span>Delete</span>*/}
+                                <span>Delete</span>
                               </button>
                             </div>
                           </td>
                         </tr>
                       );
                     })}
-                    {safeExams.length === 0 && (
+                    {paginatedExams.length === 0 && (
                       <tr>
                         <td colSpan={9} style={{ textAlign: 'center', padding: '20px', background: 'transparent' }}>
                           {hasActiveExamFilters
@@ -1413,6 +1421,67 @@ export const ESQ_Manage: React.FC = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {!loading && safeExams.length > examsPerPage && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  marginTop: '16px',
+                  paddingTop: '14px',
+                  borderTop: '1px solid rgba(55, 85, 52, 0.14)',
+                  fontSize: '0.84rem',
+                  color: '#4a453b',
+                }}
+              >
+                <span>
+                  Showing <strong>{examStartIndex + 1}</strong>–<strong>{Math.min(examStartIndex + examsPerPage, safeExams.length)}</strong> of <strong>{safeExams.length}</strong>
+                </span>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setExamCurrentPage(p => Math.max(1, p - 1))}
+                    disabled={safeExamPage <= 1}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(55, 85, 52, 0.25)',
+                      background: safeExamPage <= 1 ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.72)',
+                      color: safeExamPage <= 1 ? '#8c8578' : '#1f241d',
+                      fontWeight: 600,
+                      cursor: safeExamPage <= 1 ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    &larr; Prev
+                  </button>
+
+                  <span style={{ fontWeight: 600, color: '#375534', padding: '0 4px' }}>
+                    Page {safeExamPage} of {totalExamPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setExamCurrentPage(p => Math.min(totalExamPages, p + 1))}
+                    disabled={safeExamPage >= totalExamPages}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(55, 85, 52, 0.25)',
+                      background: safeExamPage >= totalExamPages ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.72)',
+                      color: safeExamPage >= totalExamPages ? '#8c8578' : '#1f241d',
+                      fontWeight: 600,
+                      cursor: safeExamPage >= totalExamPages ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    Next &rarr;
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1503,209 +1572,220 @@ export const ESQ_Manage: React.FC = () => {
                 </select>
               </div>
 
+              {/* **SINGLE UNIFIED GLASS CARD FOR SYLLABUS HEADER, UPLOAD BUTTON, FILTERS & LIST** */}
               <div
+                className="manage-card"
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                  marginBottom: '12px',
+                  background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.30) 100%)',
+                  backdropFilter: 'blur(20px)',
+                  WebkitBackdropFilter: 'blur(20px)',
+                  border: '1px solid rgba(255, 255, 255, 0.78)',
+                  borderRadius: '24px',
+                  padding: '24px',
+                  boxShadow: '0 18px 44px rgba(90, 65, 20, 0.12)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px' }}>
-                  <h3 style={{ margin: 0, fontWeight: 700, color: '#1f241d' }}>Syllabus Integration</h3>
-                  <span style={{ fontSize: '0.85rem', color: '#5c5446' }}>
-                    Manage syllabus topics for question generation (Excluded topics can be reactivated anytime)
-                  </span>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '12px',
+                    marginBottom: '14px',
+                  }}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <h3 style={{ margin: 0, fontWeight: 700, color: '#1f241d' }}>Syllabus Integration</h3>
+                    <span style={{ fontSize: '0.85rem', color: '#5c5446' }}>
+                      Manage syllabus topics for question generation (Excluded topics can be reactivated anytime)
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={openAddSyllabusModal}
+                    className="manage-btn manage-btn--primary"
+                    style={{ padding: '8px 20px', fontSize: '0.95rem', flexShrink: 0 }}
+                  >
+                    + Upload New Syllabus
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={openAddSyllabusModal}
-                  className="manage-btn manage-btn--success"
-                  style={{ flexShrink: 0 }}
-                >
-                  + Upload New Syllabus
-                </button>
-              </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSyllabusFilter('all')}
+                    style={{
+                      background: syllabusFilter === 'all' ? '#375534' : 'rgba(255, 255, 255, 0.52)',
+                      color: syllabusFilter === 'all' ? '#f7f9f4' : '#3b3730',
+                      border: syllabusFilter === 'all' ? '1px solid #375534' : '1px solid rgba(55, 85, 52, 0.2)',
+                      padding: '5px 13px',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    All ({safeSyllabusList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyllabusFilter('active')}
+                    style={{
+                      background: syllabusFilter === 'active' ? '#375534' : 'rgba(255, 255, 255, 0.52)',
+                      color: syllabusFilter === 'active' ? '#f7f9f4' : '#3b3730',
+                      border: syllabusFilter === 'active' ? '1px solid #375534' : '1px solid rgba(55, 85, 52, 0.2)',
+                      padding: '5px 13px',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Active ({activeSyllabusCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyllabusFilter('excluded')}
+                    style={{
+                      background: syllabusFilter === 'excluded' ? '#375534' : 'rgba(255, 255, 255, 0.52)',
+                      color: syllabusFilter === 'excluded' ? '#f7f9f4' : '#3b3730',
+                      border: syllabusFilter === 'excluded' ? '1px solid #375534' : '1px solid rgba(55, 85, 52, 0.2)',
+                      padding: '5px 13px',
+                      borderRadius: '999px',
+                      cursor: 'pointer',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Excluded ({excludedSyllabusCount})
+                  </button>
+                </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                <button
-                  type="button"
-                  onClick={() => setSyllabusFilter('all')}
+                <ul
                   style={{
-                    background: syllabusFilter === 'all' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
-                    color: syllabusFilter === 'all' ? '#f7f9f4' : '#3b3730',
-                    border: syllabusFilter === 'all' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
-                    backdropFilter: 'blur(10px)',
-                    padding: '4px 12px',
-                    borderRadius: '999px',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
+                    listStyle: 'none',
+                    margin: 0,
+                    padding: 0,
+                    background: 'transparent',
+                    border: 'none',
+                    borderRadius: 0,
                   }}
                 >
-                  All ({safeSyllabusList.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSyllabusFilter('active')}
-                  style={{
-                    background: syllabusFilter === 'active' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
-                    color: syllabusFilter === 'active' ? '#f7f9f4' : '#3b3730',
-                    border: syllabusFilter === 'active' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
-                    backdropFilter: 'blur(10px)',
-                    padding: '4px 12px',
-                    borderRadius: '999px',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  Active ({activeSyllabusCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSyllabusFilter('excluded')}
-                  style={{
-                    background: syllabusFilter === 'excluded' ? '#2f4f32' : 'rgba(255, 255, 255, 0.35)',
-                    color: syllabusFilter === 'excluded' ? '#f7f9f4' : '#3b3730',
-                    border: syllabusFilter === 'excluded' ? '1px solid #2f4f32' : '1px solid rgba(255, 255, 255, 0.55)',
-                    backdropFilter: 'blur(10px)',
-                    padding: '4px 12px',
-                    borderRadius: '999px',
-                    cursor: 'pointer',
-                    fontSize: '0.8rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  Excluded ({excludedSyllabusCount})
-                </button>
-              </div>
+                  {filteredSyllabusList.map((s, idx) => {
+                    const isExcluded = s.status === 2;
+                    const markTypeLabel = s.markValueType === 2 ? 'Flat Mark Value' : 'Percentage Mark Value';
 
-              <ul
-                style={{
-                  listStyle: 'none',
-                  margin: 0,
-                  padding: '4px 18px',
-                  borderRadius: '14px',
-                  background: 'rgba(255, 255, 255, 0.35)',
-                  backdropFilter: 'blur(12px)',
-                  border: '1px solid rgba(255, 255, 255, 0.55)',
-                }}
-              >
-                {filteredSyllabusList.map((s, idx) => {
-                  const isExcluded = s.status === 2;
-                  const markTypeLabel = s.markValueType === 2 ? 'Flat Mark Value' : 'Percentage Mark Value';
-
-                  return (
-                    <li
-                      key={s.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '16px',
-                        padding: '14px 0',
-                        borderBottom: idx < filteredSyllabusList.length - 1 ? '1px solid rgba(55, 85, 52, 0.14)' : 'none',
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px', marginBottom: '4px' }}>
-                          <span style={{ fontSize: '1rem', fontWeight: 700, color: isExcluded ? '#5c5446' : '#1f241d' }}>
-                            {s.topicName}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: '0.8rem',
-                              fontWeight: 600,
-                              color: isExcluded ? '#9a3412' : '#2f4f32',
-                            }}
-                          >
-                            {isExcluded ? 'Excluded' : 'Active'}
-                          </span>
-                          {isExcluded && (
-                            <span style={{ fontSize: '0.8rem', color: '#6b6252' }}>
-                              Excluded from question generation
+                    return (
+                      <li
+                        key={s.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '16px',
+                          padding: '14px 4px',
+                          background: 'transparent',
+                          borderBottom: idx < filteredSyllabusList.length - 1 ? '1px solid rgba(55, 85, 52, 0.14)' : 'none',
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '10px', marginBottom: '4px' }}>
+                            <span style={{ fontSize: '1rem', fontWeight: 700, color: isExcluded ? '#5c5446' : '#1f241d' }}>
+                              {s.topicName}
                             </span>
+                            <span
+                              style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                color: isExcluded ? '#9a3412' : '#2f4f32',
+                              }}
+                            >
+                              {isExcluded ? 'Excluded' : 'Active'}
+                            </span>
+                            {isExcluded && (
+                              <span style={{ fontSize: '0.8rem', color: '#6b6252' }}>
+                                Excluded from question generation
+                              </span>
+                            )}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px', fontSize: '0.82rem', color: '#5c5446', marginBottom: '4px' }}>
+                            <span>📝 Max Marks: {s.maxMarks ?? 0}</span>
+                            <span>❓ Max Questions: {s.maxQuestions ?? 0}</span>
+                            <span>📈 {markTypeLabel}</span>
+                          </div>
+
+                          {s.description && (
+                            <p style={{ margin: 0, fontSize: '0.88rem', color: '#3b3730', lineHeight: 1.4 }}>
+                              {s.description}
+                            </p>
                           )}
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '14px', fontSize: '0.82rem', color: '#5c5446', marginBottom: '4px' }}>
-                          <span>📝 Max Marks: {s.maxMarks ?? 0}</span>
-                          <span>❓ Max Questions: {s.maxQuestions ?? 0}</span>
-                          <span>📈 {markTypeLabel}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditSyllabus(s)}
+                            style={{
+                              background: SYLLABUS_EDIT_BTN_COLOR,
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              fontSize: '0.82rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            ✎ Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSyllabusStatus(s)}
+                            style={{
+                              background: isExcluded ? SYLLABUS_ACTIVATE_BTN_COLOR : SYLLABUS_EXCLUDE_BTN_COLOR,
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              fontSize: '0.82rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {isExcluded ? '✓ Activate' : '⊘ Exclude'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSyllabus(s.id)}
+                            style={{
+                              background: '#c92a2a',
+                              color: '#ffffff',
+                              border: 'none',
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              fontSize: '0.82rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            🗑 Delete
+                          </button>
                         </div>
-
-                        {s.description && (
-                          <p style={{ margin: 0, fontSize: '0.88rem', color: '#3b3730', lineHeight: 1.4 }}>
-                            {s.description}
-                          </p>
-                        )}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditSyllabus(s)}
-                          style={{
-                            background: SYLLABUS_EDIT_BTN_COLOR,
-                            color: '#ffffff',
-                            border: 'none',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontSize: '0.82rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          ✎ Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSyllabusStatus(s)}
-                          style={{
-                            background: isExcluded ? SYLLABUS_ACTIVATE_BTN_COLOR : SYLLABUS_EXCLUDE_BTN_COLOR,
-                            color: '#ffffff',
-                            border: 'none',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontSize: '0.82rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {isExcluded ? '✓ Activate' : '⊘ Exclude'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSyllabus(s.id)}
-                          style={{
-                            background: '#c92a2a',
-                            color: '#ffffff',
-                            border: 'none',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontSize: '0.82rem',
-                            fontWeight: 600,
-                          }}
-                        >
-                          🗑 Delete
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-                {filteredSyllabusList.length === 0 && (
-                  <p style={{ color: '#5c5446', fontStyle: 'italic', padding: '10px 0', margin: 0 }}>
-                    {safeSyllabusList.length === 0
-                      ? 'No syllabus topics added yet. Click "+ Upload New Syllabus" to add one.'
-                      : `No ${syllabusFilter} syllabus topics found for this exam.`}
-                  </p>
-                )}
-              </ul>
+                      </li>
+                    );
+                  })}
+                  {filteredSyllabusList.length === 0 && (
+                    <p style={{ color: '#5c5446', fontStyle: 'italic', padding: '10px 4px', margin: 0 }}>
+                      {safeSyllabusList.length === 0
+                        ? 'No syllabus topics added yet. Click "+ Upload New Syllabus" to add one.'
+                        : `No ${syllabusFilter} syllabus topics found for this exam.`}
+                    </p>
+                  )}
+                </ul>
+              </div>
 
               {isSyllabusModalOpen && (
                 <div className="modal-overlay">
@@ -1754,58 +1834,111 @@ export const ESQ_Manage: React.FC = () => {
             </div>
           )}
 
-          {/* **TAB 3: GRADE SCALE SETTINGS** */}
+          {/* **TAB 3: GRADE BOUNDARIES TABLE** */}
           {activeTab === 'grades' && (
-            <div>
-              <div className="manage-field">
-                <label><strong>Select Exam: </strong></label>
-                <select value={selectedExamForGrades} onChange={e => setSelectedExamForGrades(Number(e.target.value))}>
-                  {safeAllExams.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
-                </select>
+            <div
+              className="manage-card"
+              style={{
+                background: 'linear-gradient(145deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.30) 100%)',
+                backdropFilter: 'blur(20px)',
+                WebkitBackdropFilter: 'blur(20px)',
+                border: '1px solid rgba(255, 255, 255, 0.78)',
+                borderRadius: '24px',
+                padding: '24px',
+                boxShadow: '0 18px 44px rgba(90, 65, 20, 0.12)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  marginBottom: '16px',
+                }}
+              >
+                <h3 style={{ margin: 0, fontWeight: 700, color: '#1f241d' }}>
+                  Configured Grade Boundaries for Selected Exam
+                </h3>
+                <span style={{ fontSize: '0.84rem', color: '#5c5446' }}>
+                  {safeGradesList.length} {safeGradesList.length === 1 ? 'grade tier' : 'grade tiers'}
+                </span>
               </div>
 
-              <div className="manage-card">
-                <h3>Grade Scale Settings (Custom Exam Rubric / Fallback to Standard)</h3>
-                <form onSubmit={handleCreateGrade} className="manage-form">
-                  <div>
-                    <label>Grade Name (e.g., A+)</label>
-                    <input type="text" placeholder="Grade Name" value={gradeForm.name} onChange={e => setGradeForm({ ...gradeForm, name: e.target.value })} required />
-                  </div>
-                  <div className="manage-row">
-                    <div className="manage-col">
-                      <label>Min Score (%)</label>
-                      <input type="number" placeholder="Min Score (%)" value={gradeForm.min} onChange={e => setGradeForm({ ...gradeForm, min: Number(e.target.value) })} required />
-                    </div>
-                    <div className="manage-col">
-                      <label>Max Score (%)</label>
-                      <input type="number" placeholder="Max Score (%)" value={gradeForm.max} onChange={e => setGradeForm({ ...gradeForm, max: Number(e.target.value) })} required />
-                    </div>
-                  </div>
-                  <div>
-                    <label>CGPA (e.g., 4.00)</label>
-                    <input type="number" step="0.01" placeholder="CGPA" value={gradeForm.cgpa} onChange={e => setGradeForm({ ...gradeForm, cgpa: Number(e.target.value) })} required />
-                  </div>
-                  <div>
-                    <label className="manage-check">
-                      <input type="checkbox" checked={gradeForm.isPassGrade} onChange={e => setGradeForm({ ...gradeForm, isPassGrade: e.target.checked })} /> Is Passing Grade
-                    </label>
-                  </div>
-                  <button type="submit" className="manage-btn manage-btn--primary">Add / Update Grade Scale</button>
-                </form>
-              </div>
+              {safeGradesList.length > 0 ? (
+                <div
+                  className="manage-table-container esq-glass-table-wrap"
+                  style={{
+                    width: '100%',
+                    overflowX: 'auto',
+                    background: 'transparent',
+                    backdropFilter: 'none',
+                    WebkitBackdropFilter: 'none',
+                    border: 'none',
+                    borderRadius: 0,
+                    boxShadow: 'none',
+                  }}
+                >
+                  <table
+                    className="exam-table esq-glass-table"
+                    style={{ width: '100%', background: 'transparent' }}
+                  >
+                    <thead>
+                      <tr>
+                        <th>Grade</th>
+                        <th>Score Range</th>
+                        <th>CGPA</th>
+                        <th>Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {safeGradesList.map((g, idx) => {
+                        const isPass = Boolean(g.isPassGrade);
 
-              <h3>Configured Grade Boundaries for Selected Exam</h3>
-              <ul className="manage-list">
-                {safeGradesList.map((g, idx) => (
-                  <li key={idx} className="manage-item">
-                    <div>
-                      <h4>{g.name} (CGPA: {g.cgpa}) {g.examId ? <span style={{ fontSize: '0.75rem', color: '#0d6efd' }}>[Custom Rubric]</span> : <span style={{ fontSize: '0.75rem', color: '#6c757d' }}>[Standard Rubric Fallback]</span>}</h4>
-                      <p>{g.min}% - {g.max}% [{g.isPassGrade ? 'PASS' : 'FAIL'}]</p>
-                    </div>
-                  </li>
-                ))}
-                {safeGradesList.length === 0 && <p>No custom grades configured. Using system standard grades.</p>}
-              </ul>
+                        return (
+                          <tr key={g.id ?? idx} style={{ background: 'transparent' }}>
+                            <td style={{ fontWeight: 700, color: '#1f241d', background: 'transparent' }}>
+                              {g.name}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>
+                              {g.min}% – {g.max}%
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap', fontWeight: 600, background: 'transparent' }}>
+                              {g.cgpa}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  padding: '3px 11px',
+                                  borderRadius: '999px',
+                                  fontSize: '0.76rem',
+                                  fontWeight: 700,
+                                  letterSpacing: '0.02em',
+                                  color: isPass ? '#1f5a24' : '#9b2f25',
+                                  background: isPass
+                                    ? 'rgba(46, 125, 50, 0.14)'
+                                    : 'rgba(201, 42, 42, 0.13)',
+                                  border: isPass
+                                    ? '1px solid rgba(46, 125, 50, 0.28)'
+                                    : '1px solid rgba(201, 42, 42, 0.25)',
+                                }}
+                              >
+                                {isPass ? 'PASS' : 'FAIL'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p style={{ margin: 0, color: '#5c5446', fontStyle: 'italic' }}>
+                  No custom grades configured. Using system standard grades.
+                </p>
+              )}
             </div>
           )}
 
