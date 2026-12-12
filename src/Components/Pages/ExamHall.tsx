@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import { AuthService } from '../../Services/authServices';
 import { useToast } from './GlassToast';
@@ -17,14 +17,34 @@ const resolveMediaUrl = (url?: string | null): string | null => {
   return `${baseUrl}/${url.replace(/^\/+/, '')}`;
 };
 
+const parseExamTimestamp = (rawDate: any): number => {
+  if (!rawDate) return NaN;
+  if (rawDate instanceof Date) return rawDate.getTime();
+  if (typeof rawDate === 'number') return rawDate;
+  if (typeof rawDate === 'string') {
+    const trimmed = rawDate.trim();
+    if (!trimmed) return NaN;
+    // If ISO string has no timezone indicator (Z or +HH:MM / -HH:MM), parse as local time
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+    const normalized = !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)
+      ? trimmed
+      : trimmed;
+    return new Date(normalized).getTime();
+  }
+  return NaN;
+};
+
 export const ExamHall: React.FC = () => {
   const { participantId } = useParams<{ participantId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
+  const stateObj = (location.state as { examName?: string; setName?: string } | null) || null;
+
   const [examPaper, setExamPaper] = useState<ExamPaperResponse | null>(null);
-  const [examTitle, setExamTitle] = useState<string>('');
-  const [setName, setSetName] = useState<string>('');
+  const [examTitle, setExamTitle] = useState<string>(stateObj?.examName || '');
+  const [setName, setSetName] = useState<string>(stateObj?.setName || '');
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [answersMap, setAnswersMap] = useState<{ [questionId: number]: { optionId?: number | null; description?: string } }>({});
   const [savedStatusMap, setSavedStatusMap] = useState<{ [questionId: number]: boolean }>({});
@@ -50,24 +70,28 @@ export const ExamHall: React.FC = () => {
         }
 
         const pId = Number(participantId);
+        let resolvedExamTitle = stateObj?.examName?.trim() || '';
+        let resolvedSetName = stateObj?.setName?.trim() || '';
 
         // Lookup exam details from assigned exams using participantId
         try {
           const myExams = await assessmentPortalServices.getMyExams();
-          const matchedExam = Array.isArray(myExams)
-            ? myExams.find(ex => Number(ex.participantId) === pId)
+          const matchedExam: any = Array.isArray(myExams)
+            ? myExams.find((ex: any) => Number(ex.participantId ?? ex.ParticipantId ?? ex.id ?? ex.Id) === pId)
             : undefined;
 
-          if (matchedExam?.examName) {
-            setExamTitle(matchedExam.examName);
-          }
-          if (matchedExam?.setName) {
-            setSetName(matchedExam.setName);
-          }
+          const examFromList = String(matchedExam?.examName ?? matchedExam?.ExamName ?? '').trim();
+          const setFromList = String(matchedExam?.setName ?? matchedExam?.SetName ?? '').trim();
+
+          if (examFromList) resolvedExamTitle = examFromList;
+          if (setFromList) resolvedSetName = setFromList;
+
+          const rawStart = matchedExam?.startDate ?? matchedExam?.StartDate;
+          const rawEnd = matchedExam?.endDate ?? matchedExam?.EndDate;
 
           // Block entry if current time is before the scheduled exam startDate
-          if (matchedExam?.startDate) {
-            const startTimestamp = new Date(matchedExam.startDate).getTime();
+          if (rawStart) {
+            const startTimestamp = parseExamTimestamp(rawStart);
             if (!Number.isNaN(startTimestamp) && Date.now() < startTimestamp) {
               setError(
                 `This exam has not started yet. Scheduled start time: ${new Date(startTimestamp).toLocaleString()}`
@@ -78,16 +102,19 @@ export const ExamHall: React.FC = () => {
           }
 
           // Calculate remaining seconds from matchedExam.endDate
-          if (matchedExam?.endDate) {
-            const endTimestamp = new Date(matchedExam.endDate).getTime();
+          if (rawEnd) {
+            const endTimestamp = parseExamTimestamp(rawEnd);
             if (!Number.isNaN(endTimestamp)) {
               const remainingSeconds = Math.floor((endTimestamp - Date.now()) / 1000);
-              setTimeRemaining(remainingSeconds > 0 ? remainingSeconds : DEFAULT_DURATION_SECONDS);
+              setTimeRemaining(remainingSeconds > 0 ? remainingSeconds : 0);
             }
           }
         } catch {
           // Ignore if exam list lookup fails so exam hall still loads
         }
+
+        setExamTitle(resolvedExamTitle);
+        setSetName(resolvedSetName);
 
         // Fetch exam paper and existing answers
         const paper = await assessmentPortalServices.getExamPaper(pId);
@@ -103,7 +130,6 @@ export const ExamHall: React.FC = () => {
         });
         setAnswersMap(map);
         setSavedStatusMap(statusMap);
-
       } catch (err: any) {
         setError(err?.response?.data || 'Failed to load exam session. Please ensure the exam is started.');
       } finally {
@@ -267,7 +293,7 @@ export const ExamHall: React.FC = () => {
           <h3>AI EXAMINER</h3>
           {examTitle && (
             <>
-              <span className="exam-title-divider">|</span>
+              <span className="exam-title-divider" aria-hidden="true">|</span>
               <span className="exam-header-title" title={examTitle}>{examTitle}</span>
             </>
           )}

@@ -120,6 +120,7 @@ export const ESQ_Manage: React.FC = () => {
 
   const [newSetName, setNewSetName] = useState<string>('');
   const [editingQuestionId, setEditingQuestionId] = useState<number | null>(null);
+  const [editingQuestionNumber, setEditingQuestionNumber] = useState<number | null>(null);
   const [questionTitle, setQuestionTitle] = useState<string>('');
   const [questionDesc, setQuestionDesc] = useState<string>('');
   const [questionMarks, setQuestionMarks] = useState<number>(5);
@@ -828,6 +829,7 @@ export const ESQ_Manage: React.FC = () => {
   // **RESET & START EDIT QUESTION HANDLERS**
   const resetQuestionAuthoringForm = () => {
     setEditingQuestionId(null);
+    setEditingQuestionNumber(null);
     setQuestionTitle('');
     setQuestionDesc('');
     setQuestionMarks(5);
@@ -850,8 +852,16 @@ export const ESQ_Manage: React.FC = () => {
       return;
     }
 
+    const matchedIndex = (Array.isArray(questionsList) ? questionsList : []).findIndex((item: any) => {
+      const itemTarget = item?.question || item?.questionDetails || item || {};
+      const itemId = itemTarget.id ?? itemTarget.Id ?? item?.id ?? item?.Id;
+      return Number(itemId) === Number(id);
+    });
+    const questionNumber = (matchedIndex >= 0 ? matchedIndex : fallbackIndex) + 1;
+
     setQuestionAuthoringMode(prev => (prev === 'ai' ? 'manual' : prev));
     setEditingQuestionId(Number(id));
+    setEditingQuestionNumber(questionNumber);
 
     const titleVal =
       target.title ??
@@ -860,7 +870,7 @@ export const ESQ_Manage: React.FC = () => {
       target.QuestionText ??
       target.name ??
       target.Name ??
-      `Question ${fallbackIndex + 1}`;
+      `Question ${questionNumber}`;
     const descVal = target.description ?? target.Description ?? questionItem?.description ?? '';
     const marksVal =
       target.marks ??
@@ -2134,7 +2144,9 @@ export const ESQ_Manage: React.FC = () => {
                 <div id="manual-question-authoring-card" className="manage-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
                     <h3 style={{ margin: 0 }}>
-                      {editingQuestionId ? `Edit Question #${editingQuestionId}` : 'Manual Question Authoring'}
+                      {editingQuestionId
+                        ? `Edit Question #${editingQuestionNumber ?? editingQuestionId}`
+                        : 'Manual Question Authoring'}
                     </h3>
                     {editingQuestionId && (
                       <button
