@@ -25,11 +25,14 @@ const getAuthHeader = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token.replace(/^Bearer\s+/i, '')}` } : {};
 };
 
-export const generateExamQuestions = async (prompt: string): Promise<AiGenerationResponse> => {
+const postAiFunction = async (
+  endpoint: string,
+  prompt: string,
+  errorMessage: string
+): Promise<AiGenerationResponse> => {
   try {
-    // Passing the prompt via query parameter 'q' matching your C# function setup
     const response = await axios.post<AiGenerationResponse>(
-      `${AI_FUNCTION_BASE}/generate-questions?q=${encodeURIComponent(prompt)}`,
+      `${AI_FUNCTION_BASE}/${endpoint}?q=${encodeURIComponent(prompt)}`,
       null,
       {
         headers: getAuthHeader(),
@@ -41,9 +44,17 @@ export const generateExamQuestions = async (prompt: string): Promise<AiGeneratio
     throw new Error(
       typeof error?.response?.data === 'string'
         ? error.response.data
-        : error?.response?.data?.message || error?.message || 'Failed to generate AI questions.'
+        : error?.response?.data?.message || error?.message || errorMessage
     );
   }
+};
+
+export const generateExamQuestions = async (prompt: string): Promise<AiGenerationResponse> => {
+  return postAiFunction(
+    'generate-questions',
+    prompt,
+    'Failed to generate AI questions.'
+  );
 };
 
 export const evaluateSubmissionWithAi = async (
@@ -54,5 +65,19 @@ export const evaluateSubmissionWithAi = async (
     ? `Fetch student submission with participantId ${participantId}, inspect the offline PDF answer sheet if available, evaluate each question fairly up to its maxMarks, provide clear reasons, and save the AI evaluation results.`
     : `Fetch student submission with participantId ${participantId}, review the student's answers for each question up to its maxMarks, provide clear marking reasons, and save the AI evaluation results.`;
 
-  return generateExamQuestions(prompt);
+  try {
+    // Prefer a dedicated evaluation function route if present on MCPFunctionApp
+    return await postAiFunction(
+      'evaluate-submission',
+      prompt,
+      'Failed to evaluate submission with AI.'
+    );
+  } catch {
+    // Fallback to existing generate-questions function if /evaluate-submission is not defined
+    return postAiFunction(
+      'generate-questions',
+      prompt,
+      'Failed to evaluate submission with AI.'
+    );
+  }
 };
