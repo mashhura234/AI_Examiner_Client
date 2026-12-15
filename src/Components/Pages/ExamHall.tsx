@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import { AuthService } from '../../Services/authServices';
 import { useToast } from './GlassToast';
+import { useExamBrowserMonitor } from '../../hooks/useExamBrowserMonitor';
 import type { ExamPaperResponse, SavedAnswerResponseDto, SaveAnswerDto } from '../../Models/assessmentPortalModel';
 import '../../Styles/ExamHall.css';
 
@@ -54,6 +55,23 @@ export const ExamHall: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const numericParticipantId = participantId ? Number(participantId) : null;
+  const currentQuestion = examPaper?.questions[currentIndex];
+  const isMonitoringEnabled = Boolean(
+    numericParticipantId &&
+    !Number.isNaN(numericParticipantId) &&
+    !loading &&
+    !error &&
+    examPaper &&
+    !isSubmitting
+  );
+
+  const { flushLogs } = useExamBrowserMonitor(
+    numericParticipantId,
+    currentQuestion?.id ?? null,
+    isMonitoringEnabled
+  );
 
   // Fetch Candidate Name, Exam Title, Set Name, StartDate Guard, Dynamic EndDate Timer & Exam Paper
   useEffect(() => {
@@ -146,7 +164,7 @@ export const ExamHall: React.FC = () => {
       setTimeRemaining(prev => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleAutoSubmit();
+          void handleAutoSubmit();
           return 0;
         }
         return prev - 1;
@@ -168,7 +186,6 @@ export const ExamHall: React.FC = () => {
       : `Set: ${setName.trim()}`
     : '';
 
-  const currentQuestion = examPaper?.questions[currentIndex];
   const currentQuestionImageUrl = resolveMediaUrl(currentQuestion?.imageUrl);
 
   const handleAnswerChange = (questionId: number, optionId?: number | null, description?: string) => {
@@ -205,6 +222,7 @@ export const ExamHall: React.FC = () => {
   const handleAutoSubmit = async () => {
     if (!participantId) return;
     try {
+      setIsSubmitting(true);
       const pId = Number(participantId);
 
       const savePromises = Object.entries(answersMap).map(([qId, ans]) =>
@@ -217,11 +235,14 @@ export const ExamHall: React.FC = () => {
       );
       await Promise.all(savePromises);
 
+      await flushLogs();
       await assessmentPortalServices.submitExam(pId);
       toast.warning('Exam time expired. Your exam has been automatically submitted.');
       navigate('/exam-assessment');
-    } catch (err) {
+    } catch {
       navigate('/exam-assessment');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -250,6 +271,7 @@ export const ExamHall: React.FC = () => {
 
       await Promise.all(savePromises);
 
+      await flushLogs();
       await assessmentPortalServices.submitExam(pId);
       toast.success('Exam submitted successfully!');
       navigate('/exam-assessment');

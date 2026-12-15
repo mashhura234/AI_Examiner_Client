@@ -90,6 +90,17 @@ export const ExamAssessment: React.FC = () => {
   const [examSyllabusMap, setExamSyllabusMap] = useState<{ [key: string]: string }>({});
   const [examAssignedByMap, setExamAssignedByMap] = useState<{ [key: string]: string }>({});
 
+  // 6-Digit Numeric Invitation Code State (keyed by participantId)
+  const [invitationCodeMap, setInvitationCodeMap] = useState<{ [participantId: number]: string }>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlParticipantId = Number(params.get('participantId'));
+    const urlCode = (params.get('code') || '').replace(/\D/g, '').slice(0, 6);
+    if (!Number.isNaN(urlParticipantId) && urlParticipantId > 0 && urlCode) {
+      return { [urlParticipantId]: urlCode };
+    }
+    return {};
+  });
+
   // Offline PDF Upload State (keyed by participantId)
   const [selectedPdfMap, setSelectedPdfMap] = useState<{ [participantId: number]: File | null }>({});
   const [uploadingPdfMap, setUploadingPdfMap] = useState<{ [participantId: number]: boolean }>({});
@@ -138,6 +149,21 @@ export const ExamAssessment: React.FC = () => {
       }
 
       setAssignedExams(examsList);
+
+      // If URL has ?code=XXXXXX without participantId, pre-fill the first pending invitation
+      const params = new URLSearchParams(window.location.search);
+      const urlParticipantId = Number(params.get('participantId'));
+      const urlCode = (params.get('code') || '').replace(/\D/g, '').slice(0, 6);
+      if (urlCode && (Number.isNaN(urlParticipantId) || urlParticipantId <= 0)) {
+        const firstInvited = examsList.find(item => {
+          const rawStatus = item.participantStatus ?? item.ParticipantStatus ?? (item.exam ? item.status : undefined);
+          return Number(rawStatus ?? PARTICIPANT_STATUS.Invited) === PARTICIPANT_STATUS.Invited;
+        });
+        const fallbackPid = Number(firstInvited?.participantId ?? firstInvited?.ParticipantId ?? firstInvited?.id);
+        if (!Number.isNaN(fallbackPid) && fallbackPid > 0) {
+          setInvitationCodeMap(prev => ({ ...prev, [fallbackPid]: prev[fallbackPid] || urlCode }));
+        }
+      }
 
       // Fetch master exams list to correctly resolve Exam IDs
       let masterExams: any[] = [];
@@ -198,7 +224,7 @@ export const ExamAssessment: React.FC = () => {
           }
         }
 
-        // 3. Fallback to 'General Syllabus' (NOT examName, so we don't mistake exam names for syllabus)
+        // 3. Fallback to 'General Syllabus'
         const finalTopic = resolvedTopic || examObj.syllabusName || examObj.topicName || 'General Syllabus';
 
         syllabusTempMap[participantId] = finalTopic;
@@ -245,10 +271,30 @@ export const ExamAssessment: React.FC = () => {
     fetchAssignedExams();
   }, []);
 
+  const handleInvitationCodeChange = (participantId: number, value: string) => {
+    const digitsOnly = value.replace(/\D/g, '').slice(0, 6);
+    setInvitationCodeMap(prev => ({ ...prev, [participantId]: digitsOnly }));
+  };
+
   const handleAccept = async (participantId: number) => {
+    const enteredCode = (invitationCodeMap[participantId] || '').trim();
+    if (enteredCode.length !== 6) {
+      toast.warning('Please enter the 6-digit numeric invitation code sent to your email.');
+      return;
+    }
+
     try {
-      await assessmentPortalServices.respondInvitation({ participantId: Number(participantId), accept: true });
-      toast.success('Exam invitation accepted successfully.');
+      await assessmentPortalServices.respondInvitation({
+        participantId: Number(participantId),
+        accept: true,
+        invitationCode: enteredCode,
+      });
+      toast.success('Exam invitation verified and accepted successfully.');
+      setInvitationCodeMap(prev => {
+        const next = { ...prev };
+        delete next[participantId];
+        return next;
+      });
       fetchAssignedExams();
     } catch (err: any) {
       console.error('Accept invitation failed:', err?.response || err);
@@ -455,7 +501,6 @@ export const ExamAssessment: React.FC = () => {
 
             {examResultData ? (
               <div style={{ display: 'grid', gap: '15px', fontSize: '0.95rem', color: '#2b2a28' }}>
-                {/* Summary Section */}
                 <div style={{ background: 'rgba(55,85,52,0.05)', padding: '15px', borderRadius: '10px' }}>
                   <p style={{ margin: '0 0 6px 0' }}><strong>Exam Name:</strong> {examResultData.examName || examResultData.ExamName || 'N/A'}</p>
                   <p style={{ margin: '0 0 6px 0' }}>
@@ -469,7 +514,6 @@ export const ExamAssessment: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Question-wise Breakdown Section */}
                 <h4 style={{ color: '#375534', margin: '4px 0 0 0' }}>Question-wise Evaluation:</h4>
                 <div style={{ display: 'grid', gap: '10px' }}>
                   {(examResultData.breakdown || examResultData.Breakdown || []).length === 0 ? (
@@ -738,6 +782,7 @@ export const ExamAssessment: React.FC = () => {
 
                 const selectedPdf = selectedPdfMap[participantId] || null;
                 const isUploadingPdf = Boolean(uploadingPdfMap[participantId]);
+                const codeValue = invitationCodeMap[participantId] || '';
 
                 return (
                   <div
@@ -805,6 +850,28 @@ export const ExamAssessment: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '8px' }}>
                       {isInvited && !isExpired && !isCompleted && !isSuspended && !isEffectiveAbsent && (
                         <>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={codeValue}
+                            onChange={e => handleInvitationCodeChange(participantId, e.target.value)}
+                            placeholder="6-digit code"
+                            aria-label="6-digit numeric invitation code"
+                            style={{
+                              width: '130px',
+                              padding: '8px 12px',
+                              borderRadius: '8px',
+                              border: '1px solid rgba(217, 119, 6, 0.45)',
+                              background: '#fff',
+                              color: '#2b2a28',
+                              fontWeight: 700,
+                              fontSize: '0.9rem',
+                              letterSpacing: '2px',
+                              textAlign: 'center',
+                              outline: 'none',
+                            }}
+                          />
                           <button
                             onClick={() => handleAccept(participantId)}
                             style={{ background: '#d97706', color: '#fff', border: 'none', padding: '8px 18px', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}

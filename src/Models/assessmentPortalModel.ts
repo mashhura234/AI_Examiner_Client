@@ -1,4 +1,4 @@
-// User & Filter Models (from UserDto.cs[cite: 31] & UserFilter.cs[cite: 32])
+// User & Filter Models (from UserDto.cs & UserFilter.cs)
 export interface UserDto {
   id: number;
   userName: string;
@@ -26,6 +26,14 @@ export interface AssignStudentsDto {
 export interface RespondInvitationDto {
   participantId: number;
   accept: boolean;
+  invitationCode?: string;
+}
+
+export interface AssignStudentsResponse {
+  message: string;
+  invitedUserIds: number[];
+  alreadyAssignedUserIds: number[];
+  alreadyAssignedNames: string[];
 }
 
 export interface MyExamDto {
@@ -34,6 +42,7 @@ export interface MyExamDto {
   type: number;
   participantStatus: number;
   resultStatus: number;
+  pdfAnswerSheetURL?: string | null;
   setName: string;
   examName: string;
   startDate: string;
@@ -88,4 +97,16 @@ export interface SavedAnswerResponseDto {
   optionId?: number | null;
   description?: string | null;
   imageUrl?: string | null;
+}
+
+// Browser Activity Logging Models (Part 2)
+export interface BrowserLogItemDto {
+  eventType: string;
+  questionId?: number | null;
+  details?: string | null;
+  occurredAtUtc: string;
+}
+
+export interface BrowserActivityBatchDto {
+  logs: BrowserLogItemDto[];
 }

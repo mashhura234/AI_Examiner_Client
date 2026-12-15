@@ -93,7 +93,11 @@ export const assessmentPortalServices = {
     const response = await api.get<any>(`/Grading/submission/${participantId}`);
     return response.data;
   },
-
+  
+  getBrowserLogs: async (participantId: number): Promise<any> => {
+    const response = await api.get(`/Participants/${participantId}/browser-logs`);
+    return response.data;
+  },
   saveEvaluation: async (dto: { 
     participantId: number; 
     evaluations: { questionId: number; marks: number; reasonOfMarking: string }[] 

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../interceptor';
 import { evaluateSubmissionWithAi } from '../../Services/aiService';
+import { assessmentPortalServices } from '../../Services/assessmentPortalServices';
 import { examServices } from '../../Services/examServices';
 import { GradingServices } from '../../Services/gradingServices';
 import { questionServices } from '../../Services/questionServices';
@@ -11,6 +12,16 @@ const PARTICIPANT_TYPE = {
   Online: 1,
   Offline: 2,
 } as const;
+
+const extractArray = (res: any): any[] => {
+  if (Array.isArray(res)) return res;
+  if (res && typeof res === 'object') {
+    if (Array.isArray(res.items)) return res.items;
+    if (Array.isArray(res.questions)) return res.questions;
+    if (Array.isArray(res.data)) return res.data;
+  }
+  return [];
+};
 
 const resolveBackendFileUrl = (relativeOrFullUrl?: string | null): string => {
   if (!relativeOrFullUrl) return '';
@@ -112,8 +123,9 @@ const fetchQuestionPaperFallback = async (
 ): Promise<{ questions: any[]; setName: string }> => {
   if (!examId) return { questions: [], setName: '' };
   try {
-    const sets = await questionServices.getSetsByExam(Number(examId));
-    if (!Array.isArray(sets) || sets.length === 0) return { questions: [], setName: '' };
+    const setsRes = await questionServices.getSetsByExam(Number(examId));
+    const sets = extractArray(setsRes);
+    if (sets.length === 0) return { questions: [], setName: '' };
 
     const matchedSet =
       (preferredSetId != null
@@ -124,8 +136,8 @@ const fetchQuestionPaperFallback = async (
     const setName = String((matchedSet as any)?.name ?? (matchedSet as any)?.Name ?? '');
     if (!setId) return { questions: [], setName };
 
-    const qs = await questionServices.getQuestionsBySet(setId);
-    if (!Array.isArray(qs)) return { questions: [], setName };
+    const qsRes = await questionServices.getQuestionsBySet(setId);
+    const qs = extractArray(qsRes);
 
     const questions = qs.map((q: any, idx: number) =>
       normalizeQuestionItem(
@@ -155,6 +167,7 @@ export const Grading: React.FC = () => {
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | ''>('');
   const [submissions, setSubmissions] = useState<any[]>([]);
+  const [questionNumberMap, setQuestionNumberMap] = useState<{ [questionId: number]: number }>({});
 
   const [loadingExams, setLoadingExams] = useState<boolean>(false);
   const [loadingSubmissions, setLoadingSubmissions] = useState<boolean>(false);
@@ -162,6 +175,12 @@ export const Grading: React.FC = () => {
   const [savingAction, setSavingAction] = useState<boolean>(false);
   const [aiEvaluating, setAiEvaluating] = useState<boolean>(false);
   const [isAiEvalSuccessModalOpen, setIsAiEvalSuccessModalOpen] = useState<boolean>(false);
+
+  // Browser & Submission Activity Log Modal state
+  const [isBrowserLogModalOpen, setIsBrowserLogModalOpen] = useState<boolean>(false);
+  const [browserLogLoading, setBrowserLogLoading] = useState<boolean>(false);
+  const [browserLogData, setBrowserLogData] = useState<any>(null);
+  const [browserLogStudentLabel, setBrowserLogStudentLabel] = useState<string>('');
 
   // Active grading workspace state
   const [activeParticipantId, setActiveParticipantId] = useState<number | null>(null);
@@ -173,6 +192,53 @@ export const Grading: React.FC = () => {
 
   const requestSeqRef = useRef<number>(0);
   const submissionsSeqRef = useRef<number>(0);
+
+  const loadExamQuestionNumbers = async (
+    examId: number,
+    preferredSetIds: Array<number | null | undefined> = []
+  ) => {
+    const map: { [questionId: number]: number } = {};
+    const prioritySet = new Set(
+      preferredSetIds
+        .map(v => Number(v))
+        .filter(v => Number.isFinite(v) && v > 0)
+    );
+
+    try {
+      const setsRes = await questionServices.getSetsByExam(examId);
+      const sets = extractArray(setsRes);
+
+      const orderedSets = [...sets].sort((a: any, b: any) => {
+        const aId = Number(a?.id ?? a?.Id ?? 0);
+        const bId = Number(b?.id ?? b?.Id ?? 0);
+        const aPri = prioritySet.has(aId) ? 0 : 1;
+        const bPri = prioritySet.has(bId) ? 0 : 1;
+        return aPri - bPri;
+      });
+
+      const setIdsToFetch = new Set<number>([
+        ...prioritySet,
+        ...orderedSets
+          .map((s: any) => Number(s?.id ?? s?.Id ?? 0))
+          .filter(id => Number.isFinite(id) && id > 0),
+      ]);
+
+      for (const setId of setIdsToFetch) {
+        const qsRes = await questionServices.getQuestionsBySet(setId);
+        const qs = extractArray(qsRes);
+        qs.forEach((q: any, idx: number) => {
+          const qId = Number(q?.id ?? q?.Id ?? q?.questionId ?? q?.QuestionId ?? 0);
+          if (Number.isFinite(qId) && qId > 0 && !map[qId]) {
+            map[qId] = idx + 1;
+          }
+        });
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+
+    setQuestionNumberMap(map);
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -208,6 +274,10 @@ export const Grading: React.FC = () => {
       if (seq !== submissionsSeqRef.current) return;
       const subsArray = Array.isArray(data) ? data : [];
       setSubmissions(subsArray);
+
+      const subSetIds = subsArray.map((s: any) => s?.setId ?? s?.SetId);
+      void loadExamQuestionNumbers(Number(selectedExamId), subSetIds);
+
       if (subsArray.length === 0) {
         toast.info('No submissions found for this exam yet.');
       }
@@ -219,6 +289,60 @@ export const Grading: React.FC = () => {
       if (seq === submissionsSeqRef.current) {
         setLoadingSubmissions(false);
       }
+    }
+  };
+
+  const handleOpenBrowserLogs = async (participantId: number, studentLabel: string) => {
+    try {
+      setBrowserLogStudentLabel(studentLabel);
+      setBrowserLogData(null);
+      setBrowserLogLoading(true);
+      setIsBrowserLogModalOpen(true);
+
+      const matchedSub = submissions.find(
+        s => (s.participantId ?? s.ParticipantId) === participantId
+      );
+      if (selectedExamId && Object.keys(questionNumberMap).length === 0) {
+        await loadExamQuestionNumbers(Number(selectedExamId), [
+          matchedSub?.setId ?? matchedSub?.SetId,
+        ]);
+      }
+
+      const data = await assessmentPortalServices.getBrowserLogs(participantId);
+      const logsArr: any[] = data?.logs ?? [];
+
+      const hasUnmappedQuestionId = logsArr.some((entry: any) => {
+        const qId = Number(entry?.questionId ?? entry?.QuestionId ?? 0);
+        return Number.isFinite(qId) && qId > 0 && !questionNumberMap[qId];
+      });
+
+      if (hasUnmappedQuestionId) {
+        try {
+          const paper: any = await GradingServices.getSubmissionForGrading(participantId);
+          const paperQs = extractArray(paper?.questions ?? paper?.Questions ?? paper);
+          if (paperQs.length > 0) {
+            setQuestionNumberMap(prev => {
+              const next = { ...prev };
+              paperQs.forEach((q: any, idx: number) => {
+                const dbId = Number(q?.questionId ?? q?.QuestionId ?? q?.id ?? q?.Id ?? 0);
+                if (Number.isFinite(dbId) && dbId > 0) {
+                  next[dbId] = idx + 1;
+                }
+              });
+              return next;
+            });
+          }
+        } catch {
+          // Ignore if submission paper cannot be fetched
+        }
+      }
+
+      setBrowserLogData(data);
+    } catch (err: any) {
+      toast.error(extractErrorText(err, 'Unable to load browser activity logs.'));
+      setIsBrowserLogModalOpen(false);
+    } finally {
+      setBrowserLogLoading(false);
     }
   };
 
@@ -249,6 +373,14 @@ export const Grading: React.FC = () => {
     const normalizedQuestions = (Array.isArray(rawQuestions) ? rawQuestions : []).map((q, idx) =>
       normalizeQuestionItem(q, idx)
     );
+
+    const nextNumberMap: { [questionId: number]: number } = { ...questionNumberMap };
+    normalizedQuestions.forEach((q, idx) => {
+      if (q._dbQuestionId) {
+        nextNumberMap[q._dbQuestionId] = idx + 1;
+      }
+    });
+    setQuestionNumberMap(nextNumberMap);
 
     const initialMap: { [key: number]: { marks: number; reason: string } } = {};
     let sumExistingMarks = 0;
@@ -390,6 +522,31 @@ export const Grading: React.FC = () => {
 
   const questionsList: any[] = gradingPaper?.questions ?? gradingPaper?.Questions ?? [];
   const examMaxCap = Number(gradingPaper?.examMaxMarks ?? gradingPaper?.ExamMaxMarks ?? 100) || 100;
+
+  const getQuestionNumberLabel = (entry: any): string => {
+    const directNum = Number(entry?.questionNumber ?? entry?.QuestionNumber ?? 0);
+    if (Number.isFinite(directNum) && directNum > 0) {
+      return `Q#${directNum}`;
+    }
+
+    const qId = entry?.questionId ?? entry?.QuestionId;
+    const numericQId = Number(qId);
+    if (!Number.isFinite(numericQId) || numericQId <= 0) return '';
+
+    const workspaceIdx = questionsList.findIndex(
+      (q: any) =>
+        Number(q?._dbQuestionId ?? q?.questionId ?? q?.QuestionId ?? q?.id ?? q?.Id) === numericQId
+    );
+    if (workspaceIdx !== -1) {
+      return `Q#${workspaceIdx + 1}`;
+    }
+
+    if (questionNumberMap[numericQId]) {
+      return `Q#${questionNumberMap[numericQId]}`;
+    }
+
+    return '';
+  };
 
   const handleOfflineScoreChange = (rawVal: number | string) => {
     const parsed = Number(rawVal);
@@ -622,6 +779,157 @@ export const Grading: React.FC = () => {
     <div className="manage-page">
       <h2>Faculty Grading & Evaluation Portal</h2>
 
+      {/* Browser & Submission Activity Log Modal */}
+      {isBrowserLogModalOpen && (
+        <div
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 10050,
+          }}
+        >
+          <div
+            className="modal-content"
+            style={{
+              background: '#fff',
+              padding: '28px',
+              borderRadius: '16px',
+              maxWidth: '720px',
+              width: '92%',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              boxShadow: '0 12px 32px rgba(0, 0, 0, 0.22)',
+              position: 'relative',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setIsBrowserLogModalOpen(false)}
+              style={{
+                position: 'absolute',
+                top: '14px',
+                right: '18px',
+                background: 'none',
+                border: 'none',
+                fontSize: '1.5rem',
+                cursor: 'pointer',
+              }}
+            >
+              &times;
+            </button>
+
+            <h3 style={{ margin: '0 0 4px 0', color: '#375534' }}>
+              🕵️ Browser &amp; Submission Activity Log
+            </h3>
+            <p style={{ margin: '0 0 16px 0', fontSize: '0.88rem', color: '#6b6252' }}>
+              {browserLogStudentLabel}
+            </p>
+
+            {browserLogLoading ? (
+              <p>Loading activity logs...</p>
+            ) : browserLogData ? (
+              <>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                    gap: '10px',
+                    marginBottom: '18px',
+                  }}
+                >
+                  {[
+                    { label: 'Total Events', value: browserLogData.summary?.totalEvents ?? 0 },
+                    { label: 'Tab Hidden', value: browserLogData.summary?.tabHiddenCount ?? 0 },
+                    { label: 'Window Blur', value: browserLogData.summary?.windowBlurCount ?? 0 },
+                    { label: 'Paste Attempts', value: browserLogData.summary?.pasteAttempts ?? 0 },
+                    { label: 'Copy Attempts', value: browserLogData.summary?.copyAttempts ?? 0 },
+                    { label: 'Fullscreen Exits', value: browserLogData.summary?.fullscreenExits ?? 0 },
+                    { label: 'Offline PDF Picked', value: browserLogData.summary?.offlinePdfSelections ?? 0 },
+                    { label: 'Offline PDF Sent', value: browserLogData.summary?.offlinePdfSubmissions ?? 0 },
+                  ].map(stat => (
+                    <div
+                      key={stat.label}
+                      style={{
+                        background: 'rgba(55, 85, 52, 0.06)',
+                        border: '1px solid rgba(55, 85, 52, 0.16)',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                      }}
+                    >
+                      <div style={{ fontSize: '0.76rem', color: '#5c5549', fontWeight: 600 }}>
+                        {stat.label}
+                      </div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#2b2a28', marginTop: '2px' }}>
+                        {stat.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <h4 style={{ margin: '0 0 10px 0', color: '#375534' }}>Event Timeline</h4>
+                {(browserLogData.logs || []).length === 0 ? (
+                  <p style={{ fontStyle: 'italic', color: '#666' }}>
+                    No browser or submission events recorded for this participant.
+                  </p>
+                ) : (
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    {(browserLogData.logs || []).map((entry: any, i: number) => {
+                      const evType = entry.eventType ?? entry.EventType ?? 'EVENT';
+                      const qLabel = getQuestionNumberLabel(entry);
+                      const detail = entry.details ?? entry.Details ?? '';
+                      const occurredRaw = entry.occurredAtUtc ?? entry.OccurredAtUtc;
+                      const occurredText = occurredRaw
+                        ? new Date(occurredRaw).toLocaleString()
+                        : 'N/A';
+
+                      return (
+                        <div
+                          key={entry.id ?? entry.Id ?? i}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            background: '#f9faf7',
+                            border: '1px solid rgba(55, 85, 52, 0.14)',
+                            fontSize: '0.86rem',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontWeight: 700 }}>
+                            <span style={{ color: '#2b2a28' }}>
+                              {evType}
+                              {qLabel ? ` · ${qLabel}` : ''}
+                            </span>
+                            <span style={{ color: '#6b6252', fontWeight: 500, fontSize: '0.8rem' }}>
+                              {occurredText}
+                            </span>
+                          </div>
+                          {detail && (
+                            <div style={{ color: '#4b463d', marginTop: '4px' }}>{detail}</div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => setIsBrowserLogModalOpen(false)}
+              className="manage-btn manage-btn--primary"
+              style={{ marginTop: '18px', width: '100%', padding: '10px', fontSize: '0.95rem' }}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* AI Evaluation Success Pop-up Modal */}
       {isAiEvalSuccessModalOpen && (
         <div className="modal-overlay" style={{ zIndex: 9999 }}>
@@ -651,12 +959,16 @@ export const Grading: React.FC = () => {
             <label><strong>Select Exam:</strong></label>
             <select
               value={selectedExamId}
-              onChange={e => setSelectedExamId(Number(e.target.value))}
+              onChange={e => {
+                setSelectedExamId(Number(e.target.value));
+                setSubmissions([]);
+                setQuestionNumberMap({});
+              }}
               style={{ width: '100%', padding: '10px', borderRadius: '8px', marginTop: '5px' }}
               disabled={loadingExams}
             >
               {exams.map(ex => (
-                <option key={ex.id} value={ex.id}>{ex.name} (ID: {ex.id})</option>
+                <option key={ex.id} value={ex.id}>{ex.name}</option>
               ))}
             </select>
           </div>
@@ -705,7 +1017,7 @@ export const Grading: React.FC = () => {
               const isOpeningThis = loadingSubmissionId === pId;
 
               return (
-                <li key={pId} className="manage-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', background: 'rgba(255,255,255,0.6)', marginBottom: '10px', borderRadius: '10px' }}>
+                <li key={pId} className="manage-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '15px', background: 'rgba(255,255,255,0.6)', marginBottom: '10px', borderRadius: '10px' }}>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
                       <h4 style={{ margin: 0 }}>{sName}</h4>
@@ -733,19 +1045,29 @@ export const Grading: React.FC = () => {
                       )}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenGradingWorkspace(pId)}
-                    className="manage-btn manage-btn--success"
-                    style={{ padding: '8px 16px', fontSize: '0.9rem', whiteSpace: 'nowrap' }}
-                  >
-                    {isOpeningThis
-                      ? 'Opening...'
-                      : isPublished
-                        ? 'Review / Re-publish'
-                        : 'Evaluate & Publish'}{' '}
-                    {!isOpeningThis && <>&rarr;</>}
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBrowserLogs(pId, sName)}
+                      className="manage-btn manage-btn--secondary"
+                      style={{ padding: '8px 14px', fontSize: '0.86rem', whiteSpace: 'nowrap' }}
+                    >
+                      🕵️ Activity Log
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenGradingWorkspace(pId)}
+                      className="manage-btn manage-btn--success"
+                      style={{ padding: '8px 16px', fontSize: '0.9rem', whiteSpace: 'nowrap' }}
+                    >
+                      {isOpeningThis
+                        ? 'Opening...'
+                        : isPublished
+                          ? 'Review / Re-publish'
+                          : 'Evaluate & Publish'}{' '}
+                      {!isOpeningThis && <>&rarr;</>}
+                    </button>
+                  </div>
                 </li>
               );
             })}
@@ -769,7 +1091,7 @@ export const Grading: React.FC = () => {
                 <span className="grading-workspace-breadcrumb">
                   <strong>{headerExamName}</strong>
                   {headerQuestionSet ? ` • Set: ${headerQuestionSet}` : ''}
-                  {' • '}Submission #{activeParticipantId} —{' '}
+                  {' — '}
                   <strong>{gradingPaper.studentName ?? gradingPaper.StudentName}</strong>
                 </span>
               </div>
@@ -778,6 +1100,19 @@ export const Grading: React.FC = () => {
                 {lastDraftSavedAt && (
                   <span className="grading-draft-timestamp">Draft Saved {lastDraftSavedAt}</span>
                 )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleOpenBrowserLogs(
+                      activeParticipantId,
+                      String(gradingPaper.studentName ?? gradingPaper.StudentName ?? `Student #${activeParticipantId}`)
+                    )
+                  }
+                  className="manage-btn manage-btn--secondary"
+                  style={{ padding: '6px 12px', fontSize: '0.84rem', whiteSpace: 'nowrap' }}
+                >
+                  🕵️ Activity Log
+                </button>
                 <button
                   type="button"
                   onClick={() => setActiveParticipantId(null)}
