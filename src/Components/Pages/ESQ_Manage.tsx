@@ -309,7 +309,7 @@ export const ESQ_Manage: React.FC = () => {
     };
   }, [highlightedExamId, exams, examsPerPage]);
 
-  // **EXAM DELETE, ARCHIVE & EDIT HANDERS**
+  // **EXAM DELETE, ARCHIVE, EDIT & SYLLABUS NAVIGATION HANDLERS**
   const handleDeleteExam = async (examId: number) => {
     const confirmed = await toast.confirm({
       title: 'Delete Exam',
@@ -391,6 +391,14 @@ export const ESQ_Manage: React.FC = () => {
     });
     setViewMode('workspace');
     setActiveTab('exams');
+  };
+
+  const handleOpenExamSyllabus = (examId: number) => {
+    setEditingExamId(null);
+    resetQuestionAuthoringForm();
+    setSelectedExamForSyllabus(Number(examId));
+    setViewMode('workspace');
+    setActiveTab('syllabus');
   };
 
   // **DASHBOARD TOTAL SYLLABI & QUESTIONS COUNTER EFFECT**
@@ -783,7 +791,7 @@ export const ESQ_Manage: React.FC = () => {
       );
 
       if (response.data && response.data.success) {
-        toast.success('AI questions generated and saved to database successfully!');
+        // toast.success('AI questions generated and saved to database successfully!');
         setAiPrompt('');
         setIsAiSuccessModalOpen(true);
 
@@ -1353,7 +1361,33 @@ export const ESQ_Manage: React.FC = () => {
                             <strong>{ex.name || (ex as any).title}</strong>
                             {ex.description && <div style={{ fontSize: '0.85rem', color: '#6b6252' }}>{ex.description}</div>}
                           </td>
-                          <td style={{ background: 'transparent' }}>{syllabusTitle}</td>
+                          <td
+                            onClick={() => handleOpenExamSyllabus(ex.id)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleOpenExamSyllabus(ex.id);
+                              }
+                            }}
+                            title={
+                              syllabusTitle === 'No Syllabus Assigned'
+                                ? `Assign syllabus for ${ex.name || (ex as any).title || 'this exam'}`
+                                : `Manage syllabus for ${ex.name || (ex as any).title || 'this exam'}`
+                            }
+                            style={{
+                              background: 'transparent',
+                              cursor: 'pointer',
+                              color: syllabusTitle === 'No Syllabus Assigned' ? '#9a3412' : '#2f4f32',
+                              fontWeight: syllabusTitle === 'No Syllabus Assigned' ? 600 : 500,
+                              //textDecoration: 'underline',
+                              //textDecorationStyle: 'dotted',
+                             // textUnderlineOffset: '3px',
+                            }}
+                          >
+                            {syllabusTitle}
+                          </td>
                           <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{dateRangeDisplay}</td>
                           <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{timeRangeDisplay}</td>
                           <td style={{ whiteSpace: 'nowrap', background: 'transparent' }}>{durationDisplay}</td>
